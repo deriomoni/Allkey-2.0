@@ -17,6 +17,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application
 COPY app ./app
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Схема и сиды — один раз до воркеров (app/db_init.py), затем CMD / command из compose
+ENTRYPOINT ["docker-entrypoint.sh"]
 
 EXPOSE 8000
 

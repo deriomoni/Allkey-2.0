@@ -1,5 +1,6 @@
 """CLI модуля «Операции».
 
+    python -m app.operations.cli schema-init          # таблицы + колонки + сиды всего приложения (entrypoint контейнера)
     python -m app.operations.cli sync                 # валидатор + синхронизация карточек
     python -m app.operations.cli sync --skip-validator
     python -m app.operations.cli grant-admin --user-id 1
@@ -38,6 +39,7 @@ from app.operations.schema_sync import ensure_ops_schema
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="app.operations.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("schema-init")
     s = sub.add_parser("sync")
     s.add_argument("--skip-validator", action="store_true")
     g = sub.add_parser("grant-admin")
@@ -78,6 +80,11 @@ def main(argv=None) -> int:
     kf.add_argument("--delay", type=float, default=0.4)
     kf.add_argument("--from-file", default="", help="не ходить в КГД: пересчитать normalized по сохранённому файлу")
     args = ap.parse_args(argv)
+    if args.cmd == "schema-init":
+        from app.db_init import init_db
+        ddl = init_db(engine)
+        print(f"schema-init: OK (новых колонок {len(ddl)})")
+        return 0
 
     Base.metadata.create_all(bind=engine)
     ensure_ops_schema(engine)

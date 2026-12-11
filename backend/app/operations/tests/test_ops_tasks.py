@@ -316,7 +316,11 @@ def test_agent_take_409_status_result(env):
     r = client.post(f"/api/ops/agent/tasks/{tid}/result", headers=AGENT, json={
         "status": "done", "result_summary": "3 платёжки поправлены", "journal_ref": "_agent/alfa/runs/2026-12-11_bank-align.md",
         "docs_created": [], "tokens_in": 120000, "tokens_out": 8000, "cost_usd": 1.25, "plan_edits": 1})
-    assert r.status_code == 200
+    # ответ — JSON с task_dict (слушатель читает его как есть)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+    rt = r.json()
+    assert rt["ok"] is True and rt["task"]["id"] == tid and rt["task"]["status"] == "done"
+    assert (rt["task"]["slug"], rt["task"]["result_summary"], rt["task"]["cost_usd"]) == ("alfa", "3 платёжки поправлены", 1.25)
     d = client.get(f"/api/ops/tasks/{tid}", headers=hdr["owner"]).json()
     assert (d["status"], d["cost_usd"], d["plan_edits"], d["finished_at"] is not None) == ("done", 1.25, 1, True)
     assert client.post(f"/api/ops/agent/tasks/{tid}/result", headers=AGENT, json={"status": "done"}).status_code == 409
