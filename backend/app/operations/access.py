@@ -67,6 +67,20 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_cabinet_queue_list": {"admin"},
     "ops_cabinet_queue_add": {"admin"},
     "ops_cabinet_queue_done": {"admin"},
+    # B-lite (владелец 11.12.2026): скиллы и задания. Сотрудник — только открытые ему скиллы, режим не выше
+    # манифеста, без execute (проверяет tasks.create_task); скрытые компании — 404 (_company_or_404).
+    "ops_skills_list": {"admin", "staff"},
+    "ops_skills_sync": {"admin"},
+    "ops_skill_staff_enabled": {"admin"},
+    "ops_task_create": {"admin", "staff"},
+    "ops_company_tasks": {"admin", "staff"},
+    "ops_task_get": {"admin", "staff"},
+    "ops_task_cancel": {"admin", "staff"},
+    # исполнитель заданий (слушатель B-lite.2) — тот же токен OPS_AGENT_TOKEN
+    "ops_agent_tasks_list": {"agent"},
+    "ops_agent_task_take": {"agent"},
+    "ops_agent_task_status": {"agent"},
+    "ops_agent_task_result": {"agent"},
 }
 
 # ТЗ 1.1 п. 9 — скрытые компании. Маршруты, чьи обработчики фильтруют скрытые компании
@@ -80,6 +94,12 @@ HIDDEN_SAFE_ROUTES: Set[str] = {
     "ops_company_onec_update",
     "ops_company_note_add",
     "ops_obligation_create",
+    # B-lite: обработчики проверяют company_visible через _company_or_404 / _task_or_404
+    "ops_skills_list",
+    "ops_task_create",
+    "ops_company_tasks",
+    "ops_task_get",
+    "ops_task_cancel",
     # данных компаний не отдают вовсе
     "ops_ui_bundle",
     "ops_me",
@@ -153,7 +173,7 @@ def _agent_from_scope(scope) -> bool:
 
 def route_open_for(name: Optional[str], roles: Set[str]) -> bool:
     """Default deny + п. 9: не-admin проходит только на маршруты, фильтрующие скрытые.
-    Роль agent (токен исполнителя) — только на свои маршруты ops_agent_queue_*."""
+    Роль agent (токен исполнителя) — только на свои маршруты ops_agent_* (очередь кабинета и задания)."""
     allowed = ROUTE_PERMISSIONS.get(name or "", set())
     if not roles or not (roles & allowed):
         return False

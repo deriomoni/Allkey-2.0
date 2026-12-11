@@ -25,7 +25,9 @@ from app.operations.access import (
 )
 from app.operations import companies_xlsx
 from app.operations.config import get_ops_settings
-from app.operations.models import OpsCompany, OpsCompanyReport, OpsObligationFlag
+from app.operations.models import OpsCompany, OpsCompanyReport, OpsObligationFlag, OpsSkill, OpsTask
+from app.operations import tasks as ops_tasks
+from app.operations.skills import applies_failures, skill_dict, sync_skills
 from app.operations import obligations as obl
 from app.operations import card_edit
 from app.operations import staff_edits
@@ -365,6 +367,176 @@ def agent_queue_done(entry_id: int, body: CabinetDoneIn, agent: str = Depends(re
     except cq.QueueError as err:
         raise HTTPException(status_code=409, detail=str(err))
     return {"ok": True, "entry": cq.entry_dict(e)}
+
+
+# --- B-lite: скиллы и задания (владелец 11.12.2026, allkey-ops docs/tz-operations-b-lite.md) -----------
+
+class SkillStaffIn(BaseModel):
+    enabled: bool
+
+
+class TaskIn(BaseModel):
+    skill_slug: str
+    inputs: Optional[dict] = None
+    mode: Optional[str] = None
+    text: Optional[str] = None
+
+
+class TaskStatusIn(BaseModel):
+    status: str
+    note: Optional[str] = None
+
+
+class TaskResultIn(BaseModel):
+    status: str
+    result_summary: Optional[str] = None
+    journal_ref: Optional[str] = None
+    docs_created: Optional[list] = None
+    tokens_in: Optional[int] = None
+    tokens_out: Optional[int] = None
+    cost_usd: Optional[float] = None
+    plan_edits: Optional[int] = None
+    error: Optional[str] = None
+
+
+def _task_err(err: "ops_tasks.TaskError"):
+    raise HTTPException(status_code=err.status, detail=str(err))
+
+
+def _task_or_404(db: Session, task_id: int, user: Optional[User] = None):
+    t = db.query(OpsTask).filter(OpsTask.id == task_id).first()
+    if t is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    c = db.query(OpsCompany).filter(OpsCompany.id == t.company_id).first()
+    if user is not None and not company_visible(c, effective_roles(db, user)):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return t, c
+
+
+@router.get("/skills", name="ops_skills_list")
+def skills_list(company_id: Optional[int] = None, user: User = Depends(require_ops_user),
+                db: Session = Depends(get_db)):
+    """admin — все скиллы; сотрудник — только открытые ему (enabled_for_staff). С company_id — только применимые
+    к карточке компании (applies_when)."""
+    admin = is_ops_admin(db, user)
+    q = db.query(OpsSkill)
+    if not admin:
+        q = q.filter(OpsSkill.enabled_for_staff.is_(True), OpsSkill.missing_in_repo.is_(False))
+    card = None
+    if company_id is not None:
+        card = _company_or_404(db, company_id, user).card_json
+    out = []
+    for s in q.order_by(OpsSkill.slug).all():
+        if card is not None and (s.missing_in_repo or applies_failures(s.applies_when, card)):
+            continue
+        d = skill_dict(s, full=admin)
+        if not admin:
+            d["mode_max"] = ops_tasks.staff_max_mode(s.mode_default)
+        out.append(d)
+    return {"items": out}
+
+
+@router.post("/skills/sync", name="ops_skills_sync")
+def skills_sync(user: User = Depends(require_ops_admin), db: Session = Depends(get_db)):
+    return sync_skills(db).as_dict()
+
+
+@router.post("/skills/{slug}/staff-enabled", name="ops_skill_staff_enabled")
+def skill_staff_enabled(slug: str, body: SkillStaffIn, user: User = Depends(require_ops_admin),
+                        db: Session = Depends(get_db)):
+    s = db.query(OpsSkill).filter(OpsSkill.slug == slug).first()
+    if s is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    s.enabled_for_staff = bool(body.enabled)
+    db.commit()
+    return {"ok": True, "skill": skill_dict(s)}
+
+
+@router.post("/companies/{company_id}/tasks", name="ops_task_create")
+def task_create(company_id: int, body: TaskIn, user: User = Depends(require_ops_user),
+                db: Session = Depends(get_db)):
+    c = _company_or_404(db, company_id, user)
+    s = db.query(OpsSkill).filter(OpsSkill.slug == body.skill_slug).first()
+    admin = is_ops_admin(db, user)
+    try:
+        t, warnings = ops_tasks.create_task(db, c, s, body.inputs, body.mode, body.text, by=user.email,
+                                            staff=not admin)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, admin=admin), "warnings": warnings}
+
+
+@router.get("/companies/{company_id}/tasks", name="ops_company_tasks")
+def company_tasks(company_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    c = _company_or_404(db, company_id, user)
+    admin = is_ops_admin(db, user)
+    return {"items": [ops_tasks.task_dict(t, admin=admin) for t in ops_tasks.company_tasks(db, c.id)]}
+
+
+@router.get("/tasks/{task_id}", name="ops_task_get")
+def task_get(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    t, c = _task_or_404(db, task_id, user)
+    return ops_tasks.task_dict(t, c, admin=is_ops_admin(db, user))
+
+
+@router.post("/tasks/{task_id}/cancel", name="ops_task_cancel")
+def task_cancel(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    t, c = _task_or_404(db, task_id, user)
+    admin = is_ops_admin(db, user)
+    try:
+        ops_tasks.cancel(db, t, by=user.email, is_admin=admin)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c, admin=admin)}
+
+
+# Исполнитель (слушатель на компьютере администратора) — тот же токен OPS_AGENT_TOKEN.
+
+@router.get("/agent/tasks", name="ops_agent_tasks_list")
+def agent_tasks_list(agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
+    """Свободные задания: в очереди и не взяты, или взяты больше 3 ч назад без сигнала. По requested_at."""
+    return {"items": [ops_tasks.task_dict(t, c) for t, c in ops_tasks.free_tasks(db)]}
+
+
+def _agent_task(db: Session, task_id: int):
+    t = db.query(OpsTask).filter(OpsTask.id == task_id).first()
+    if t is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return t, db.query(OpsCompany).filter(OpsCompany.id == t.company_id).first()
+
+
+@router.post("/agent/tasks/{task_id}/take", name="ops_agent_task_take")
+def agent_task_take(task_id: int, agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
+    t, c = _agent_task(db, task_id)
+    try:
+        ops_tasks.take(db, t)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
+
+
+@router.post("/agent/tasks/{task_id}/status", name="ops_agent_task_status")
+def agent_task_status(task_id: int, body: TaskStatusIn, agent: str = Depends(require_ops_agent),
+                      db: Session = Depends(get_db)):
+    t, c = _agent_task(db, task_id)
+    try:
+        ops_tasks.set_status(db, t, body.status, body.note)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
+
+
+@router.post("/agent/tasks/{task_id}/result", name="ops_agent_task_result")
+def agent_task_result(task_id: int, body: TaskResultIn, agent: str = Depends(require_ops_agent),
+                      db: Session = Depends(get_db)):
+    t, c = _agent_task(db, task_id)
+    f = body.model_dump()
+    status = f.pop("status")
+    try:
+        ops_tasks.set_result(db, t, status, **f)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
 
 
 @router.get("/kgd/check", name="ops_kgd_check")

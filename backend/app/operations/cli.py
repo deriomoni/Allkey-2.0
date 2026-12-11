@@ -14,9 +14,13 @@
     python -m app.operations.cli cabinet-queue done --slug S [--result T]   # после прогона knp-watch
     python -m app.operations.cli cabinet-queue schedule [--every-days 14] [--apply]   # давно не проверяли → в очередь
     python -m app.operations.cli admins               # кому выдана роль admin модуля
+    python -m app.operations.cli tasks add --slug S --skill K [--period P] [--mode M] [--text T]   # задание B-lite
+    python -m app.operations.cli tasks list [--json]  # незавершённые задания
+
+`sync` синхронизирует и карточки (clients/*/client.yaml), и скиллы (skills/*/manifest.yaml → ops_skills).
 
 Выводит только счётчики и ошибки валидатора — без названий компаний; исключение — cabinet-queue
-(агенту нужен список компаний очереди).
+и tasks list (агенту нужен список компаний очереди).
 """
 import argparse
 import sys
@@ -27,6 +31,7 @@ from app.operations import models  # noqa: F401
 from app.operations.access import grant_admin, grant_staff, list_admins, list_staff, revoke_admin, revoke_staff, user_by_email
 from app.operations.config import get_ops_settings
 from app.operations.sync import sync_companies
+from app.operations.skills import sync_skills
 from app.operations.schema_sync import ensure_ops_schema
 
 
@@ -53,6 +58,16 @@ def main(argv=None) -> int:
     cqp.add_argument("--json", action="store_true")
     cqp.add_argument("--every-days", type=int, default=14)
     cqp.add_argument("--apply", action="store_true", help="schedule: поставить в очередь (без флага — только показать)")
+    tp = sub.add_parser("tasks")
+    tp.add_argument("action", choices=["add", "list"])
+    tp.add_argument("--slug", default="")
+    tp.add_argument("--skill", default="")
+    tp.add_argument("--period", default="")
+    tp.add_argument("--input", action="append", default=[], help="name=value, можно несколько")
+    tp.add_argument("--mode", default="")
+    tp.add_argument("--text", default="")
+    tp.add_argument("--by", default="cli")
+    tp.add_argument("--json", action="store_true")
     gs = sub.add_parser("grant-staff")
     gs.add_argument("--email", required=True)
     rs = sub.add_parser("revoke-staff")
@@ -70,17 +85,26 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "sync":
             r = sync_companies(db, skip_validator=args.skip_validator)
+            rc = 0
             if not r.ok:
                 print("Синхронизация не выполнена.")
                 if r.error:
                     print(r.error)
                 for e in r.validator_errors:
                     print(e)
-                return 1
-            print(f"OK: всего {r.total} (активных {r.active}, архивных {r.inactive}); "
-                  f"новых {r.created}, изменено {r.updated}, без изменений {r.unchanged}, "
-                  f"пропало из репозитория {r.missing_in_repo}")
-            return 0
+                rc = 1
+            else:
+                print(f"OK: всего {r.total} (активных {r.active}, архивных {r.inactive}); "
+                      f"новых {r.created}, изменено {r.updated}, без изменений {r.unchanged}, "
+                      f"пропало из репозитория {r.missing_in_repo}")
+            sr = sync_skills(db)   # скиллы — независимо от карточек (B-lite)
+            if sr.ok:
+                print(f"Скиллы: всего {sr.total}; новых {sr.created}, изменено {sr.updated}, "
+                      f"без изменений {sr.unchanged}, пропало {sr.missing_in_repo}, нечитаемых {sr.invalid}")
+            else:
+                print(f"Скиллы не синхронизированы: {sr.error}")
+                rc = 1
+            return rc
         if args.cmd == "kgd-fetch":
             from app.operations.kgd_batch import fetch_all, renormalize
             if args.from_file:
@@ -100,6 +124,8 @@ def main(argv=None) -> int:
             return 0 if ok else 1
         if args.cmd == "cabinet-queue":
             return _cabinet_queue(db, args)
+        if args.cmd == "tasks":
+            return _tasks(db, args)
         if args.cmd == "reports-load":
             import json
             from app.operations.reports_import import load_rows
@@ -178,6 +204,43 @@ def _cabinet_queue(db, args) -> int:
     except cq.QueueError as err:
         print(f"Ошибка: {err}")
         return 1
+
+
+def _tasks(db, args) -> int:
+    import json
+    from app.operations import tasks as ops_tasks
+    from app.operations.models import OpsCompany, OpsSkill
+    if args.action == "list":
+        rows = ops_tasks.all_open(db)
+        if args.json:
+            print(json.dumps([ops_tasks.task_dict(t, c) for t, c in rows], ensure_ascii=False, indent=1))
+            return 0
+        for t, c in rows:
+            print(f"#{t.id} | {c.slug} | {t.skill_slug} | {t.mode} | {t.status} | {t.inputs_json or {}} | {t.created_by}")
+        if not rows:
+            print("Незавершённых заданий нет.")
+        return 0
+    c = db.query(OpsCompany).filter(OpsCompany.slug == args.slug).first()
+    if c is None:
+        print("Компания не найдена.")
+        return 1
+    s = db.query(OpsSkill).filter(OpsSkill.slug == args.skill).first()
+    inputs = {}
+    if args.period:
+        inputs["period"] = args.period
+    for kv in args.input:
+        k, _, v = kv.partition("=")
+        inputs[k.strip()] = v
+    try:
+        t, warnings = ops_tasks.create_task(db, c, s, inputs, args.mode or None, args.text or None,
+                                            by=args.by, staff=False)
+    except ops_tasks.TaskError as e:
+        print(f"Задание не создано: {e}")
+        return 1
+    print(f"Задание #{t.id} создано: {c.slug} {t.skill_slug} {t.mode} {t.inputs_json}")
+    for w in warnings:
+        print("Внимание: " + w)
+    return 0
 
 
 if __name__ == "__main__":

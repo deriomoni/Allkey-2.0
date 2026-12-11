@@ -1,11 +1,11 @@
-"""Таблицы этапа A: ops_companies, ops_company_reports, user_roles.
+"""Таблицы модуля «Операции»: этап A (ops_companies, ops_company_reports, user_roles), очередь кабинета, B-lite (ops_skills, ops_tasks).
 
 Миграция аддитивная, как во всём проекте: новые таблицы создаёт
 `Base.metadata.create_all` при старте (Alembic в проекте нет). Типы переносимые
 (JSONB/ARRAY на Postgres, JSON на SQLite в тестах).
 """
 from sqlalchemy import (
-    JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text,
+    JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -143,3 +143,67 @@ class OpsCabinetQueue(Base):
     done_at = Column(DateTime(timezone=True), nullable=True)
     done_by = Column(String, nullable=True)
     result = Column(Text, nullable=True)  # «пройдена» / «частично» / «ошибка входа» / «снято вручную» …
+
+
+class OpsSkill(Base):
+    """Скилл allkey-ops — проекция skills/<slug>/manifest.yaml (B-lite, владелец 11.12.2026).
+
+    Источник правды — манифест; таблица пересобирается синхронизацией (`cli sync`, POST /skills/sync).
+    Исключение — `enabled_for_staff`: переключатель администратора, синхронизация его не трогает.
+    """
+
+    __tablename__ = "ops_skills"
+
+    id = Column(Integer, primary_key=True)
+    slug = Column(String, unique=True, nullable=False, index=True)
+    title = Column(String, nullable=True)
+    version = Column(String, nullable=True)
+    status = Column(String, nullable=True)        # dev | beta | prod — из манифеста
+    description = Column(Text, nullable=True)      # manifest.description, если есть
+    manifest_json = Column(JsonType, nullable=False)
+    needs = Column(TextList, nullable=True)
+    tools = Column(TextList, nullable=True)
+    applies_when = Column(JsonType, nullable=True)
+    mode_default = Column(String, nullable=True)   # manifest.mode
+    # Открыт ли скилл сотрудникам — решает владелец поимённо, не из манифеста и не по status.
+    enabled_for_staff = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Папка скилла пропала из репозитория — запись не удаляется (история заданий), новые задания не создаются.
+    missing_in_repo = Column(Boolean, nullable=False, default=False, server_default="false")
+    synced_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class OpsTask(Base):
+    """Задание на прогон скилла по компании (B-lite: очередь → слушатель на компьютере администратора → /ops-run).
+
+    Одно задание = один прогон: поля прогона лежат здесь (ops_runs появится вместе с воркером).
+    Незавершённое — status не в (done, failed, cancelled); по компании и скиллу не больше одного (проверяет код).
+    Закрытые задания не удаляются — это история.
+    """
+
+    __tablename__ = "ops_tasks"
+
+    id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey("ops_companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by = Column(String, nullable=True)     # email или "cli"
+    source = Column(String, nullable=False, default="manual", server_default="manual")
+    skill_slug = Column(String, nullable=False, index=True)
+    inputs_json = Column(JsonType, nullable=True)
+    mode = Column(String, nullable=False)          # check | plan | execute
+    text = Column(Text, nullable=True)             # до 2000 символов
+    run_on = Column(String, nullable=False, default="manual", server_default="manual")
+    # queued → taken → running → waiting_approval → done | failed | cancelled
+    status = Column(String, nullable=False, default="queued", server_default="queued", index=True)
+    taken_at = Column(DateTime(timezone=True), nullable=True)
+    taken_by = Column(String, nullable=True)
+    requested_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    status_note = Column(Text, nullable=True)      # note из POST …/status
+    result_summary = Column(Text, nullable=True)
+    journal_ref = Column(String, nullable=True)
+    docs_created_json = Column(JsonType, nullable=True)
+    tokens_in = Column(Integer, nullable=True)
+    tokens_out = Column(Integer, nullable=True)
+    cost_usd = Column(Float, nullable=True)
+    plan_edits = Column(Integer, nullable=True)
+    error = Column(Text, nullable=True)
