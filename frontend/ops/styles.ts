@@ -126,4 +126,22 @@ export const CSS = `
 .opsx-form-notes .opsx-note { margin-top:6px; max-width:420px; }
 .opsx-note-add { font-size:12px; margin-top:4px; display:block; }
 .opsx-form-cell { min-width:200px; }
+.opsx-tst { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; font-weight:500; white-space:nowrap; }
+.opsx-tst-queued, .opsx-tst-cancelled { background:#e2e8f0; color:#475569; }
+.opsx-tst-taken, .opsx-tst-running { background:#dbeafe; color:#1d4ed8; }
+.opsx-tst-waiting_approval { background:#fde047; color:#713f12; font-weight:700; box-shadow:0 0 0 2px #facc15; }
+.opsx-tst-done { background:#dcfce7; color:#166534; }
+.opsx-tst-failed { background:#fee2e2; color:#991b1b; }
+.opsx-task-row { cursor:pointer; }
+.opsx-task-row:hover td { background:#f8fafc; }
+.opsx-task-wait td { background:#fefce8; }
+.opsx-task-detail td { background:#f8fafc; font-size:13px; }
+.opsx-task-detail pre { white-space:pre-wrap; margin:4px 0; font-family:inherit; }
+.opsx-modal-back { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:50; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:40px 12px; }
+.opsx-modal { background:#fff; border-radius:10px; width:100%; max-width:620px; padding:20px 24px; box-shadow:0 20px 50px rgba(15,23,42,.25); }
+.opsx-modal h2 { margin-top:0; }
+.opsx-field { display:flex; flex-direction:column; gap:4px; margin:12px 0; font-size:14px; }
+.opsx-field .opsx-input { min-width:0; width:100%; box-sizing:border-box; }
+.opsx-hint { font-size:12px; color:#64748b; }
+.opsx-skill-desc { font-size:13px; color:#334155; background:#f1f5f9; border-radius:6px; padding:8px 10px; margin-top:6px; white-space:pre-wrap; }
 `

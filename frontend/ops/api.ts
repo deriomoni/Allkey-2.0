@@ -103,6 +103,31 @@ export interface CompanyDetail extends CompanyRow {
   synced_at: string | null
 }
 
+export interface SkillInput { name: string; type?: string; required?: boolean; label?: string; options?: string[] }
+export interface OpsSkill {
+  slug: string; title: string | null; version: string | null; status: string | null; description: string | null
+  mode_default: string | null; mode_max?: string; inputs: SkillInput[]; depends_on: string[]
+  enabled_for_staff: boolean; missing_in_repo: boolean; synced_at: string | null
+}
+export interface OpsTask {
+  id: number; company_id: number; created_by: string | null; source: string | null; skill_slug: string
+  inputs: Record<string, unknown>; mode: string; text: string | null; status: string; status_note: string | null
+  taken_at: string | null; taken_by: string | null; requested_at: string | null; started_at: string | null
+  finished_at: string | null; result_summary: string | null; error: string | null; plan_edits: number | null
+  journal_ref?: string | null; tokens_in?: number | null; tokens_out?: number | null; cost_usd?: number | null
+  period: string | null; period_by_agent: boolean
+  slug?: string; name?: string; bin?: string | null
+}
+export interface SkillSyncResult { ok: boolean; error?: string | null; total: number; created: number; updated: number; unchanged: number; missing_in_repo: number; invalid: number }
+
+export const TASK_STATUS: Record<string, string> = {
+  queued: 'в очереди', taken: 'взято', running: 'выполняется', waiting_approval: 'ждёт утверждения',
+  done: 'готово', failed: 'ошибка', cancelled: 'отменено',
+}
+export const TASK_FINAL = ['done', 'failed', 'cancelled']
+export const MODES = ['check', 'plan', 'execute']
+export const MODE_LABEL: Record<string, string> = { check: 'проверка', plan: 'план', execute: 'исполнение' }
+
 export interface SyncResult {
   ok: boolean
   validator_ok: boolean
@@ -246,6 +271,21 @@ export function makeApi(ctx: Ctx) {
       req<{ ok: boolean }>(`/cabinet-queue/${entryId}/done`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ result }),
       }),
+    skills: (companyId?: number) =>
+      req<{ items: OpsSkill[] }>('/skills' + (companyId ? `?company_id=${companyId}` : '')).then((d) => d.items),
+    skillsSync: () => req<SkillSyncResult>('/skills/sync', { method: 'POST' }),
+    skillStaffEnabled: (slug: string, enabled: boolean) =>
+      req<{ ok: boolean; skill: OpsSkill }>(`/skills/${encodeURIComponent(slug)}/staff-enabled`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+      }),
+    companyTasks: (id: number) => req<{ items: OpsTask[] }>(`/companies/${id}/tasks`).then((d) => d.items),
+    createTask: (id: number, body: { skill_slug: string; inputs: Record<string, string>; mode: string; text?: string }) =>
+      req<{ ok: boolean; task: OpsTask; warnings: string[] }>(`/companies/${id}/tasks`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }),
+    cancelTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/cancel`, { method: 'POST' }),
+    allTasks: (status?: string) =>
+      req<{ items: OpsTask[] }>('/tasks' + (status ? `?status=${encodeURIComponent(status)}` : '')).then((d) => d.items),
     status: () => req<Status>('/status'),
     admins: () => req<AdminsInfo>('/admins'),
     companies: () => req<{ items: CompanyRow[] }>('/companies').then((d) => d.items),

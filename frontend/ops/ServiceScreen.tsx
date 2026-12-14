@@ -3,6 +3,7 @@ import { Api, Status, SyncResult } from './api'
 import ReportsImport from './ReportsImport'
 import FormsImport from './FormsImport'
 import CabinetQueue from './CabinetQueue'
+import { SkillsAdmin, TasksQueue } from './OpsService'
 
 // Раздел «Служебное» (/x/ops-service, только admin модуля): синхронизация карточек из allkey-ops
 // и импорт файла отчётов. С экрана «Компании» эти кнопки убраны.
@@ -103,6 +104,8 @@ export default function ServiceScreen({ api, basePath }: { api: Api; basePath: s
           Загрузка xlsx-реестра статусов форм (лист на форму): предпросмотр сопоставления с компаниями → подтверждение.
         </div>
       </div>
+      <SkillsAdmin api={api} />
+      <TasksQueue api={api} />
       <CabinetQueue api={api} />
       <FormsImport api={api} />
     </div>

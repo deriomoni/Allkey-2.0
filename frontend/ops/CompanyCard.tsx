@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { Api, CompanyDetail, REGIME, REPORT_STATUS } from './api'
 import ObligationsBlock from './ObligationsBlock'
+import OperationsBlock from './OperationsBlock'
 import { CabinetSection, FormNotes, NoteForm, NotesSection, OnecSection, ProfileSection } from './CardParts'
 
 const FEATURES: Record<string, string> = {
@@ -195,6 +196,8 @@ export default function CompanyCard({ api, id, onBack }: { api: Api; id: number;
       </section>
 
       <NotesSection api={api} c={c} onChanged={async () => { await load() }} />
+
+      {role && <OperationsBlock api={api} c={c} isAdmin={isAdmin} />}
 
       {isAdmin && <CabinetSection api={api} c={c} isAdmin={isAdmin} onChanged={async () => { await load() }} />}
 
