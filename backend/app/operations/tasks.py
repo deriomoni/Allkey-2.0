@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Iterable, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
@@ -187,6 +188,24 @@ def cancel(db: Session, t: OpsTask, by: str, is_admin: bool) -> OpsTask:
 
 ADMIN_ONLY_FIELDS = ("journal_ref", "tokens_in", "tokens_out", "cost_usd")
 
+_PERIOD_RE = re.compile(r"[Пп]ериод[:\s]+(\d{2}\.\d{2}(?:\.\d{4})?\s*[–—-]\s*\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}(?:-\d{2})?(?:\s*[–—.]+\s*\d{4}-\d{2}-\d{2})?)")
+
+
+def period_label(t: OpsTask) -> Tuple[Optional[str], bool]:
+    """Период задания для таблицы: из инпута, иначе — тот, что определил агент (владелец 14.12.2026: период
+    необязателен, агент пишет его в начало result_summary / в status_note «период ДД.ММ–ДД.ММ»).
+    Возвращает (период, определён_агентом)."""
+    inp = t.inputs_json or {}
+    if inp.get("period"):
+        return str(inp["period"]), False
+    for src in (t.result_summary, t.status_note):
+        m = _PERIOD_RE.search(src or "")
+        if m:
+            return m.group(1).strip(), True
+    if inp.get("start_date"):          # bank-align: «Начать с даты», конец определит агент
+        return "с " + str(inp["start_date"]), False
+    return None, False
+
 
 def task_dict(t: OpsTask, c: Optional[OpsCompany] = None, admin: bool = True) -> dict:
     iso = lambda v: v.isoformat() if v else None  # noqa: E731
@@ -200,6 +219,7 @@ def task_dict(t: OpsTask, c: Optional[OpsCompany] = None, admin: bool = True) ->
         "tokens_in": t.tokens_in, "tokens_out": t.tokens_out, "cost_usd": t.cost_usd,
         "plan_edits": t.plan_edits, "error": t.error,
     }
+    d["period"], d["period_by_agent"] = period_label(t)
     if not admin:
         for k in ADMIN_ONLY_FIELDS:
             d.pop(k, None)
@@ -211,6 +231,15 @@ def task_dict(t: OpsTask, c: Optional[OpsCompany] = None, admin: bool = True) ->
 def company_tasks(db: Session, company_id: int) -> List[OpsTask]:
     return (db.query(OpsTask).filter(OpsTask.company_id == company_id)
             .order_by(OpsTask.requested_at.desc(), OpsTask.id.desc()).all())
+
+
+def all_tasks(db: Session, statuses: Optional[Iterable[str]] = None, limit: int = 500
+              ) -> List[Tuple[OpsTask, OpsCompany]]:
+    """Очередь по всем компаниям для «Служебного» (admin): новые сверху."""
+    q = db.query(OpsTask, OpsCompany).join(OpsCompany, OpsCompany.id == OpsTask.company_id)
+    if statuses:
+        q = q.filter(OpsTask.status.in_(tuple(statuses)))
+    return q.order_by(OpsTask.requested_at.desc(), OpsTask.id.desc()).limit(limit).all()
 
 
 def all_open(db: Session, statuses: Iterable[str] = ("queued",) + HELD) -> List[Tuple[OpsTask, OpsCompany]]:

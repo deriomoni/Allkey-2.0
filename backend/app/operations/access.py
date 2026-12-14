@@ -74,6 +74,7 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_skill_staff_enabled": {"admin"},
     "ops_task_create": {"admin", "staff"},
     "ops_company_tasks": {"admin", "staff"},
+    "ops_tasks_all": {"admin"},
     "ops_task_get": {"admin", "staff"},
     "ops_task_cancel": {"admin", "staff"},
     # исполнитель заданий (слушатель B-lite.2) — тот же токен OPS_AGENT_TOKEN

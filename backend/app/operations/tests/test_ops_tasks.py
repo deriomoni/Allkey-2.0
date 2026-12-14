@@ -389,3 +389,74 @@ def test_cli_tasks_add_list(env, monkeypatch, capsys):
     assert client.post(f"/api/ops/agent/tasks/{tid}/status", headers=AGENT, json={"status": "running"}).status_code == 200
     assert client.post(f"/api/ops/agent/tasks/{tid}/result", headers=AGENT,
                        json={"status": "done", "result_summary": "ок"}).status_code == 200
+
+
+# --- B-lite.3 (владелец 14.12.2026): description из SKILL.md, очередь по всем компаниям, период агента ---
+
+def test_sync_description_from_skill_md(env):
+    client, hdr, ids, db, Session, tmp_path = env
+    d = tmp_path / "skills" / "bank-align"
+    (d / "SKILL.md").write_text("---\nname: bank-align\ndescription: Выравнивание выписки — банк ↔ 1С.\n---\n\n# x\n",
+                                encoding="utf-8")
+    (tmp_path / "skills" / "fno-100" / "SKILL.md").write_text("# без шапки\n", encoding="utf-8")
+    assert client.post("/api/ops/skills/sync", headers=hdr["owner"]).json()["updated"] == 1
+    by = {s["slug"]: s for s in client.get("/api/ops/skills", headers=hdr["owner"]).json()["items"]}
+    assert by["bank-align"]["description"] == "Выравнивание выписки — банк ↔ 1С."
+    assert by["fno-100"]["description"] is None
+    # битая шапка не роняет синхронизацию
+    (tmp_path / "skills" / "gph-accrual" / "SKILL.md").write_text("---\ndescription: [\n---\n", encoding="utf-8")
+    r = client.post("/api/ops/skills/sync", headers=hdr["owner"]).json()
+    assert r["ok"] is True and r["total"] == 4
+
+
+def test_tasks_all_admin_with_status_filter(env):
+    client, hdr, ids, *_ = env
+    t1 = client.post(f"/api/ops/companies/{ids['alfa']}/tasks", headers=hdr["owner"],
+                     json={"skill_slug": "bank-align", "inputs": {"period": "2026-11"}}).json()["task"]["id"]
+    t2 = client.post(f"/api/ops/companies/{ids['beta']}/tasks", headers=hdr["owner"],
+                     json={"skill_slug": "bank-align", "inputs": {"period": "2026-11"}}).json()["task"]["id"]
+    client.post(f"/api/ops/tasks/{t2}/cancel", headers=hdr["owner"])
+    all_ = client.get("/api/ops/tasks", headers=hdr["owner"]).json()["items"]
+    assert [i["id"] for i in all_] == [t2, t1] and all_[0]["slug"] == "beta" and "cost_usd" in all_[0]
+    assert [i["id"] for i in client.get("/api/ops/tasks?status=queued", headers=hdr["owner"]).json()["items"]] == [t1]
+    assert len(client.get("/api/ops/tasks?status=queued,cancelled", headers=hdr["owner"]).json()["items"]) == 2
+    assert client.get("/api/ops/tasks?status=zzz", headers=hdr["owner"]).status_code == 400
+    for who in ("staff", "client", "anon"):
+        assert client.get("/api/ops/tasks", headers=hdr[who]).status_code == 404, who
+    assert client.get("/api/ops/tasks", headers=AGENT).status_code == 404
+
+
+def test_period_optional_and_agent_period(env, tmp_path):
+    client, hdr, ids, db, Session, tp = env
+    # манифест с необязательным периодом — задание без периода принимается
+    (tp / "skills" / "bank-align" / "manifest.yaml").write_text(
+        BANK_ALIGN.replace("required: true\n    label: Период", "required: false\n    label: Период"), encoding="utf-8")
+    client.post("/api/ops/skills/sync", headers=hdr["owner"])
+    r = client.post(f"/api/ops/companies/{ids['alfa']}/tasks", headers=hdr["owner"],
+                    json={"skill_slug": "bank-align", "inputs": {"period": ""}})
+    assert r.status_code == 200, r.text
+    t = r.json()["task"]
+    assert (t["inputs"], t["period"], t["period_by_agent"]) == ({}, None, False)
+    tid = t["id"]
+    client.post(f"/api/ops/agent/tasks/{tid}/take", headers=AGENT, json={})
+    s = client.post(f"/api/ops/agent/tasks/{tid}/status", headers=AGENT,
+                    json={"status": "running", "note": "период 01.11–30.11.2026"}).json()["task"]
+    assert (s["period"], s["period_by_agent"]) == ("01.11–30.11.2026", True)
+    d = client.post(f"/api/ops/agent/tasks/{tid}/result", headers=AGENT, json={
+        "status": "done", "result_summary": "Период: 01.11.2026–30.11.2026 (определён агентом). Сверено."}).json()["task"]
+    assert (d["period"], d["period_by_agent"]) == ("01.11.2026–30.11.2026", True)
+    # «Начать с даты» без периода агента — «с …»
+    (tp / "skills" / "fno-100" / "manifest.yaml").write_text(
+        FNO.replace("inputs: []", "inputs:\n  - name: start_date\n    type: date\n    required: false"), encoding="utf-8")
+    client.post("/api/ops/skills/sync", headers=hdr["owner"])
+    t3 = client.post(f"/api/ops/companies/{ids['alfa']}/tasks", headers=hdr["owner"],
+                     json={"skill_slug": "fno-100", "inputs": {"start_date": "2026-11-01"}}).json()["task"]
+    assert (t3["period"], t3["period_by_agent"]) == ("с 2026-11-01", False)
+    # заданный человеком период — как есть
+    t2 = client.post(f"/api/ops/companies/{ids['beta']}/tasks", headers=hdr["owner"],
+                     json={"skill_slug": "bank-align", "inputs": {"period": "2026-10"}}).json()["task"]
+    assert (t2["period"], t2["period_by_agent"]) == ("2026-10", False)
+    # обязательный по манифесту инпут по-прежнему обязателен
+    r = client.post(f"/api/ops/companies/{ids['alfa']}/tasks", headers=hdr["owner"],
+                    json={"skill_slug": "gph-accrual", "inputs": {}})
+    assert r.status_code == 400 and "period" in r.json()["detail"]

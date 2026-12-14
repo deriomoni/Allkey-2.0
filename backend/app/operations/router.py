@@ -473,6 +473,16 @@ def company_tasks(company_id: int, user: User = Depends(require_ops_user), db: S
     return {"items": [ops_tasks.task_dict(t, admin=admin) for t in ops_tasks.company_tasks(db, c.id)]}
 
 
+@router.get("/tasks", name="ops_tasks_all")
+def tasks_all(status: Optional[str] = None, user: User = Depends(require_ops_admin), db: Session = Depends(get_db)):
+    """Очередь заданий по всем компаниям («Служебное», admin). status — один или несколько через запятую."""
+    st = [x.strip() for x in (status or "").split(",") if x.strip()]
+    bad = [x for x in st if x not in ops_tasks.STATUSES]
+    if bad:
+        raise HTTPException(status_code=400, detail="статус: " + ", ".join(ops_tasks.STATUSES))
+    return {"items": [ops_tasks.task_dict(t, c) for t, c in ops_tasks.all_tasks(db, st or None)]}
+
+
 @router.get("/tasks/{task_id}", name="ops_task_get")
 def task_get(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
     t, c = _task_or_404(db, task_id, user)

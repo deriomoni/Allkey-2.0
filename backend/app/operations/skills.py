@@ -76,6 +76,25 @@ def manifest_to_columns(slug: str, m: dict) -> dict:
     }
 
 
+def skill_md_description(path: Path) -> Optional[str]:
+    """description из frontmatter SKILL.md (блок между первыми строками `---`). Нет файла/шапки — None."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not text.startswith("---"):
+        return None
+    end = text.find("\n---", 3)
+    if end < 0:
+        return None
+    try:
+        fm = yaml.safe_load(text[3:end]) or {}
+    except yaml.YAMLError:
+        return None
+    d = fm.get("description") if isinstance(fm, dict) else None
+    return str(d).strip() if d else None
+
+
 def load_manifests(root: Path) -> Tuple[List[Tuple[str, dict]], int]:
     out, invalid = [], 0
     for p in sorted(root.glob("*/manifest.yaml")):
@@ -91,6 +110,10 @@ def load_manifests(root: Path) -> Tuple[List[Tuple[str, dict]], int]:
         if not isinstance(m, dict):
             invalid += 1
             continue
+        # подсказка в окне «Запустить операцию» — description из шапки SKILL.md (B-lite.3), иначе из манифеста
+        md = skill_md_description(p.parent / "SKILL.md")
+        if md:
+            m = {**m, "description": md}
         out.append((slug, m))
     return out, invalid
 
