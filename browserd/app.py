@@ -34,7 +34,7 @@ TOKEN = os.environ.get("BROWSERD_TOKEN", "")
 IMAGE = os.environ.get("BROWSER_IMAGE", "lscr.io/linuxserver/chromium:latest")
 WORKER_IMAGE = os.environ.get("WORKER_IMAGE", "allkey-agent-worker:latest")
 NETWORK = os.environ.get("OPSB_NETWORK", "opsb-net")
-MAX_SESSIONS = int(os.environ.get("MAX_SESSIONS", "2"))
+MAX_SESSIONS = int(os.environ.get("MAX_SESSIONS", "1"))
 SESSION_MAX_MIN = int(os.environ.get("SESSION_MAX_MIN", "60"))
 MEM_LIMIT = os.environ.get("BROWSER_MEM_LIMIT", "1g")
 WORKER_MEM_LIMIT = os.environ.get("WORKER_MEM_LIMIT", "768m")
@@ -146,7 +146,9 @@ async def start_worker(sid: int, request: Request):
     if _get(_wname(sid)):
         return {"ok": True, "existed": True}
     env = {"TASK_ID": str(int(b["task_id"])), "WORKER_TOKEN": str(b["worker_token"]), "OPS_API": BACKEND_API,
-           "CDP_URL": "http://localhost:9222", "SESSION_DIR": "/session"}
+           "CDP_URL": "http://localhost:9222", "SESSION_DIR": "/session",
+           "WORKER_MODEL": os.environ.get("WORKER_MODEL", "claude-sonnet-5-5"),
+           "WORKER_EFFORT": os.environ.get("WORKER_EFFORT", "medium")}
     dk.containers.run(
         WORKER_IMAGE, name=_wname(sid), detach=True, network_mode=f"container:{_name(sid)}",
         mem_limit=WORKER_MEM_LIMIT, labels={"opsb.role": "worker", "opsb.id": str(sid)}, environment=env,

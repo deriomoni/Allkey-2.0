@@ -41,7 +41,8 @@ class OpsSettings(BaseSettings):
     ops_browserd_token: Optional[SecretStr] = None
     # адрес экрана для iframe (nginx api.allkey.kz/browser/ → browserd)
     ops_browser_public_url: str = "https://api.allkey.kz/browser"
-    ops_browser_max_sessions: int = 2          # одновременно (4 ГБ RAM, сессия 0,5–1 ГБ)
+    # одновременно. Пилот (владелец, 18.12.2026): 1 — сервер 4 ГБ; при 8 ГБ (все 6 сотрудников) — 2–3
+    ops_browser_max_sessions: int = 1
     ops_browser_session_max_min: int = 60
     ops_browser_idle_min: int = 10
     ops_staff_runs_per_day: int = 10           # запусков на сотрудника в сутки

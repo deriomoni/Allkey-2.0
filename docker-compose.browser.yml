@@ -11,7 +11,7 @@ services:
       OPS_BROWSERD_URL: http://browserd:8090
       OPS_BROWSERD_TOKEN: ${OPS_BROWSERD_TOKEN:-}
       OPS_BROWSER_PUBLIC_URL: https://api.allkey.kz/browser
-      OPS_BROWSER_MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-2}
+      OPS_BROWSER_MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-1}
     networks: [default, opsb-net]
 
   browserd:
@@ -22,7 +22,7 @@ services:
     environment:
       BROWSERD_TOKEN: ${OPS_BROWSERD_TOKEN:-}
       OPSB_NETWORK: opsb-net
-      MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-2}
+      MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-1}
       SESSION_MAX_MIN: 60
       DATA_DIR: /data
       HOST_DATA_DIR: /var/lib/ops-browser
@@ -31,6 +31,9 @@ services:
       WORKER_IMAGE: allkey-agent-worker:latest
       WORKER_ENV_FILE: /root/ops-worker.env
       OPS_REPO_HOST: /root/arty-ops
+      # модель агента: пилот — Sonnet 5.5 (кредиты $200/мес); для тяжёлого скилла — claude-opus-5-5
+      WORKER_MODEL: ${OPS_WORKER_MODEL:-claude-sonnet-5-5}
+      WORKER_EFFORT: ${OPS_WORKER_EFFORT:-medium}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/ops-browser:/data

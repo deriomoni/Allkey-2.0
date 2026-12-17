@@ -37,8 +37,11 @@ API = os.environ.get("OPS_API", "http://backend:8000/api/ops").rstrip("/")
 CDP = os.environ.get("CDP_URL", "http://localhost:9222")
 SESSION = Path(os.environ.get("SESSION_DIR", "/session"))
 OPS_REPO = Path(os.environ.get("OPS_REPO", "/arty-ops"))
-MODEL = os.environ.get("WORKER_MODEL", "claude-opus-5-5")
-EFFORT = os.environ.get("WORKER_EFFORT", "high")
+# Пилот (владелец, 18.12.2026): Sonnet 5.5 — вдвое дешевле Opus; кредиты Console $200/мес. Скилл, которому
+# не хватает, переводится на claude-opus-5-5 через WORKER_MODEL. Effort medium — рекомендованный старт для
+# многошаговой работы с инструментами на Sonnet 5.5.
+MODEL = os.environ.get("WORKER_MODEL", "claude-sonnet-5-5")
+EFFORT = os.environ.get("WORKER_EFFORT", "medium")
 MAX_STEPS = int(os.environ.get("WORKER_MAX_STEPS", "200"))
 TASK_BUDGET = int(os.environ.get("WORKER_TASK_BUDGET", "400000"))   # токенов на операцию — предел расхода
 
