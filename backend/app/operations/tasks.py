@@ -206,6 +206,8 @@ def is_free(t: OpsTask, now: Optional[dt.datetime] = None) -> bool:
     Задание со входом человеком — только после «Готово» (login_done); пока ждёт входа, агенту его нет."""
     now = now or _now()
     if t.login_flow:
+        if t.run_on == "server":
+            return False          # серверный браузер: задание берёт воркер browserd, не слушатель этапа 1
         if t.status == "login_done" and t.taken_at is None:
             return True
         if t.status in HELD:
@@ -229,8 +231,10 @@ def free_tasks(db: Session) -> List[Tuple[OpsTask, OpsCompany]]:
     return [(t, c) for t, c in rows if is_free(t, now)]
 
 
-def take(db: Session, t: OpsTask, by: str = AGENT_LABEL) -> OpsTask:
-    if not is_free(t):
+def take(db: Session, t: OpsTask, by: str = AGENT_LABEL, worker: bool = False) -> OpsTask:
+    """worker=True — воркер серверного браузера берёт своё задание после «Готово» (слушателю оно не отдаётся)."""
+    own = worker and t.run_on == "server" and t.status == "login_done" and t.taken_at is None
+    if not own and not is_free(t):
         raise TaskError("задание уже взято или закрыто", 409)
     t.taken_at, t.taken_by, t.status = _now(), by, "taken"
     db.commit()
@@ -323,7 +327,7 @@ def login_waiting(db: Session) -> List[Tuple[OpsTask, OpsCompany]]:
     """Слушателю: задания, ждущие входа, — чтобы открыть вкладку базы в своей группе. Страницу он не читает."""
     tick(db)
     return (db.query(OpsTask, OpsCompany).join(OpsCompany, OpsCompany.id == OpsTask.company_id)
-            .filter(OpsTask.status == "awaiting_login", OpsTask.login_flow.is_(True))
+            .filter(OpsTask.status == "awaiting_login", OpsTask.login_flow.is_(True), OpsTask.run_on != "server")
             .order_by(OpsTask.requested_at, OpsTask.id).all())
 
 

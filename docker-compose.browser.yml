@@ -1,0 +1,46 @@
+# Этап 2 — серверный браузер (allkey-ops docs/tz-ops-browser-sessions.md). Подключается ВМЕСТЕ с prod:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.browser.yml up -d --build browserd backend
+# Включает владелец после решения по ресурсам сервера (сессия 0,5–1 ГБ RAM). Пока файл не подключён и
+# OPS_BROWSER_ENABLED не true — всё работает по этапу 1 (Chrome администратора).
+# Секреты — только в .env сервера: OPS_BROWSERD_TOKEN (≥32 символов). Ключ Claude API — в /root/ops-worker.env
+# (ANTHROPIC_API_KEY=…), файл кладёт владелец; в бэкенд и в репозиторий он не попадает.
+services:
+  backend:
+    environment:
+      OPS_BROWSER_ENABLED: ${OPS_BROWSER_ENABLED:-false}
+      OPS_BROWSERD_URL: http://browserd:8090
+      OPS_BROWSERD_TOKEN: ${OPS_BROWSERD_TOKEN:-}
+      OPS_BROWSER_PUBLIC_URL: https://api.allkey.kz/browser
+      OPS_BROWSER_MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-2}
+    networks: [default, opsb-net]
+
+  browserd:
+    build: ./browserd
+    restart: always
+    ports:
+      - "127.0.0.1:8090:8090"          # nginx: api.allkey.kz/browser/ → сюда
+    environment:
+      BROWSERD_TOKEN: ${OPS_BROWSERD_TOKEN:-}
+      OPSB_NETWORK: opsb-net
+      MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-2}
+      SESSION_MAX_MIN: 60
+      DATA_DIR: /data
+      HOST_DATA_DIR: /var/lib/ops-browser
+      RETENTION_DAYS: 30
+      BACKEND_API: http://backend:8000/api/ops
+      WORKER_IMAGE: allkey-agent-worker:latest
+      WORKER_ENV_FILE: /root/ops-worker.env
+      OPS_REPO_HOST: /root/arty-ops
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/ops-browser:/data
+    networks: [opsb-net]
+
+  agent-worker-image:            # только сборка образа воркера; запускает его browserd
+    build: ./agent-worker
+    image: allkey-agent-worker:latest
+    profiles: [build-only]
+
+networks:
+  opsb-net:
+    name: opsb-net

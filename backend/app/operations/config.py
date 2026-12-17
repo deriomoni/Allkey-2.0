@@ -33,6 +33,19 @@ class OpsSettings(BaseSettings):
     # Пусто или короче 32 символов — вход по токену выключен.
     ops_agent_token: Optional[SecretStr] = None
 
+    # Этап 2 (docs/tz-ops-browser-sessions.md): серверный браузер. Выключен — всё работает как этап 1 (Chrome
+    # администратора). Включает владелец после замера ресурсов. browserd — отдельный сервис compose
+    # (docker-compose.browser.yml), общий секрет — только в .env сервера.
+    ops_browser_enabled: bool = False
+    ops_browserd_url: str = "http://browserd:8090"
+    ops_browserd_token: Optional[SecretStr] = None
+    # адрес экрана для iframe (nginx api.allkey.kz/browser/ → browserd)
+    ops_browser_public_url: str = "https://api.allkey.kz/browser"
+    ops_browser_max_sessions: int = 2          # одновременно (4 ГБ RAM, сессия 0,5–1 ГБ)
+    ops_browser_session_max_min: int = 60
+    ops_browser_idle_min: int = 10
+    ops_staff_runs_per_day: int = 10           # запусков на сотрудника в сутки
+
 
 @lru_cache()
 def get_ops_settings() -> OpsSettings:

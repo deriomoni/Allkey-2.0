@@ -221,3 +221,26 @@ class OpsTask(Base):
     approved_at = Column(DateTime(timezone=True), nullable=True)  # «Подтвердить» на [стоп] (waiting_approval)
     approved_by = Column(String, nullable=True)
     banner_dismissed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class OpsBrowserSession(Base):
+    """Сессия серверного браузера (этап 2): один контейнер Chromium на операцию, удаляется вместе с профилем.
+
+    created → browser_starting → awaiting_login (человек видит экран, агент к браузеру не подключён) →
+    login_done → running (агент подключён по CDP, человек смотрит; «Пауза» / «Забрать управление») →
+    finished | failed | expired → destroyed. Логин и пароль сюда не попадают: их вводит человек в браузере.
+    """
+
+    __tablename__ = "ops_browser_sessions"
+
+    id = Column(Integer, primary_key=True)
+    task_id = Column(Integer, ForeignKey("ops_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    state = Column(String, nullable=False, default="created", server_default="created", index=True)
+    control = Column(String, nullable=False, default="agent", server_default="agent")   # agent | paused | human
+    container = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    last_activity_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    destroyed_at = Column(DateTime(timezone=True), nullable=True)
+    error = Column(Text, nullable=True)

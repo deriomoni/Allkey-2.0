@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Api, OpsBanner, TASK_FINAL, TASK_STATUS, TASKS_CHANGED } from './api'
+import BrowserScreen from './BrowserScreen'
 
 // Этап 1 (allkey-ops docs/tz-ops-browser-sessions.md, владелец 17.12.2026): полоса над любой страницей сайта —
 // операции автора, где человек сам входит в 1С. Не исчезает сама и переживает перезагрузку: состояние — с сервера
@@ -18,6 +19,15 @@ function Line({ b }: { b: OpsBanner }) {
   switch (b.status) {
     case 'awaiting_login': {
       const left = minutesLeft(b.login_deadline)
+      if (b.run_on === 'server') return (
+        <>
+          {op} ждёт входа. {b.tab_opened_at
+            ? <>Ниже — браузер на сервере: войдите в 1С{b.onec_login && <> (логин: <b>{b.onec_login}</b>)</>} и нажмите «Готово». Агент подключится только после этого.</>
+            : <>Запускаем браузер на сервере…</>}
+          {left != null && b.tab_opened_at && <span className="opsx-lb-sub"> Осталось {left} мин.</span>}
+          {b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}
+        </>
+      )
       if (!b.tab_opened_at) return (
         <>
           {op} ждёт входа. Агент открывает вкладку 1С в Chrome (группа вкладок Claude)…
@@ -41,6 +51,7 @@ function Line({ b }: { b: OpsBanner }) {
     case 'taken':
       return <>{op}: агент проверяет вход в 1С.</>
     case 'running':
+      if (b.run_on === 'server') return <>{op}: агент работает{b.browser?.control === 'paused' ? <> — <b>на паузе</b></> : b.browser?.control === 'human' ? <> — <b>управляете вы</b></> : null}.{b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}</>
       return <>{op}: агент выполняет операцию. Вкладку 1С не закрывайте.{b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}</>
     case 'waiting_approval':
       return (
@@ -105,6 +116,14 @@ export default function LoginBanner({ api, basePath }: { api: Api; basePath: str
                 <button className="opsx-btn opsx-btn-primary opsx-btn-sm" disabled={busy === b.id}
                   onClick={() => act(b.id, () => api.approveTask(b.id))}>Подтвердить</button>
               )}
+              {b.run_on === 'server' && b.status === 'running' && b.browser && <>
+                {b.browser.control === 'agent' && <button className="opsx-btn opsx-btn-sm" disabled={busy === b.id}
+                  onClick={() => act(b.id, () => api.taskControl(b.id, 'paused'))}>Пауза</button>}
+                {b.browser.control !== 'human' && <button className="opsx-btn opsx-btn-sm" disabled={busy === b.id}
+                  onClick={() => act(b.id, () => api.taskControl(b.id, 'human'))}>Забрать управление</button>}
+                {b.browser.control !== 'agent' && <button className="opsx-btn opsx-btn-primary opsx-btn-sm" disabled={busy === b.id}
+                  onClick={() => act(b.id, () => api.taskControl(b.id, 'agent'))}>Вернуть агенту</button>}
+              </>}
               {['queued', 'awaiting_login', 'login_done'].includes(b.status) && (
                 <button className="opsx-btn opsx-btn-sm" disabled={busy === b.id}
                   onClick={() => act(b.id, () => api.cancelTask(b.id))}>Отмена</button>
@@ -115,6 +134,9 @@ export default function LoginBanner({ api, basePath }: { api: Api; basePath: str
                   onClick={() => act(b.id, () => api.dismissBanner(b.id))}>Закрыть</button>
               </>}
             </div>
+            {b.run_on === 'server' && b.tab_opened_at && ['awaiting_login', 'login_done', 'taken', 'running', 'waiting_approval'].includes(b.status) && (
+              <BrowserScreen api={api} taskId={b.id} modeKey={`${b.status}:${b.browser?.control || ''}`} />
+            )}
           </div>
         )
       })}

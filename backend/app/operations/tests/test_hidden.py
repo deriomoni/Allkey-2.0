@@ -157,7 +157,8 @@ def test_every_non_admin_route_is_hidden_safe():
     """Сторож на будущее: всё, что открыто не-admin роли, обязано фильтровать скрытые."""
     # agent — исполнитель владельца по токену (только очередь кабинета, 25.11.2026): видит и скрытые, как admin
     for name, roles in access.ROUTE_PERMISSIONS.items():
-        if roles - {"admin", "agent"}:
+        # worker — воркер серверного браузера: токен подписан на одно задание, обработчик сверяет id (этап 2)
+        if roles - {"admin", "agent", "worker"}:
             assert name in access.HIDDEN_SAFE_ROUTES, name
 
 

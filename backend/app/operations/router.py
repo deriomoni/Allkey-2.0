@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -28,6 +28,7 @@ from app.operations.config import get_ops_settings
 from app.operations.models import OpsCompany, OpsCompanyReport, OpsObligationFlag, OpsSkill, OpsTask
 from app.operations import tasks as ops_tasks
 from app.operations import jobs as ops_jobs
+from app.operations import browser as ops_browser
 from app.operations.skills import applies_failures, skill_dict, sync_skills
 from app.operations import obligations as obl
 from app.operations import card_edit
@@ -464,6 +465,8 @@ def task_create(company_id: int, body: TaskIn, user: User = Depends(require_ops_
                                             staff=not admin)
     except ops_tasks.TaskError as err:
         _task_err(err)
+    ops_browser.after_create(db, t, c, s, staff=not admin)
+    db.refresh(t)
     return {"ok": True, "task": ops_tasks.task_dict(t, admin=admin), "warnings": warnings}
 
 
@@ -515,7 +518,98 @@ def _task_action(task_id: int, user: User, db: Session, fn):
 @router.post("/tasks/{task_id}/login-done", name="ops_task_login_done")
 def task_login_done(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
     """«Готово» на баннере: человек сам вошёл в 1С во вкладке, которую открыл сайт. Пароль сюда не передаётся."""
-    return _task_action(task_id, user, db, ops_tasks.login_done)
+    r = _task_action(task_id, user, db, ops_tasks.login_done)
+    t = db.get(OpsTask, task_id)
+    ops_browser.on_login_done(db, t)          # серверный браузер: только теперь воркер подключается к CDP
+    db.refresh(t)
+    r["task"] = ops_tasks.task_dict(t, db.get(OpsCompany, t.company_id), admin=is_ops_admin(db, user))
+    return r
+
+
+class ControlIn(BaseModel):
+    control: str
+
+
+@router.get("/tasks/{task_id}/viewer", name="ops_task_viewer")
+def task_viewer(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """Одноразовая ссылка на экран серверного браузера (iframe). Только автор задания или admin.
+    awaiting_login или «Забрать управление» — экран с вводом; пока работает агент — только наблюдение."""
+    t, c = _task_or_404(db, task_id, user)
+    if not is_ops_admin(db, user) and t.created_by != user.email:
+        raise HTTPException(status_code=404, detail="Not Found")
+    s = ops_browser.live_session(db, t.id)
+    if s is None or s.state not in ("awaiting_login", "login_done", "running"):
+        raise HTTPException(status_code=409, detail="экрана нет: браузер не запущен или уже закрыт")
+    mode = "input" if s.state == "awaiting_login" or s.control == "human" else "watch"
+    ops_browser.touch(db, t)
+    url = f"{get_ops_settings().ops_browser_public_url.rstrip('/')}/s/{s.id}/?t={ops_browser.view_token(s.id, user.id, mode)}"
+    return {"url": url, "mode": mode, "session": ops_browser.session_dict(s)}
+
+
+@router.post("/tasks/{task_id}/control", name="ops_task_control")
+def task_control(task_id: int, body: ControlIn, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """«Пауза» (paused), «Забрать управление» (human), «Вернуть агенту» (agent)."""
+    t, c = _task_or_404(db, task_id, user)
+    if not is_ops_admin(db, user) and t.created_by != user.email:
+        raise HTTPException(status_code=404, detail="Not Found")
+    try:
+        s = ops_browser.set_control(db, t, body.control)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "session": ops_browser.session_dict(s)}
+
+
+# --- воркер серверного браузера: токен одного задания ------------------------------------------------------
+
+def _worker_task(task_id: int, request: Request, db: Session):
+    if not ops_browser.worker_token_ok(task_id, request.headers.get("x-ops-worker-token")):
+        raise HTTPException(status_code=404, detail="Not Found")
+    t = db.get(OpsTask, task_id)
+    if t is None or t.run_on != "server":
+        raise HTTPException(status_code=404, detail="Not Found")
+    return t, db.get(OpsCompany, t.company_id)
+
+
+@router.get("/worker/tasks/{task_id}", name="ops_worker_task_get")
+def worker_task_get(task_id: int, request: Request, db: Session = Depends(get_db)):
+    """Задание, управление (agent | paused | human) и «Подтвердить». Заодно — отметка жизни."""
+    t, c = _worker_task(task_id, request, db)
+    ops_browser.touch(db, t)
+    s = ops_browser.live_session(db, t.id)
+    return ops_tasks.task_dict(t, c) | {"onec_url": c.onec_url, "control": s.control if s else None,
+                                         "session_state": s.state if s else None}
+
+
+@router.post("/worker/tasks/{task_id}/status", name="ops_worker_task_status")
+def worker_task_status(task_id: int, body: TaskStatusIn, request: Request, db: Session = Depends(get_db)):
+    t, c = _worker_task(task_id, request, db)
+    try:
+        if t.status == "login_done":
+            ops_tasks.take(db, t, by="agent-worker", worker=True)
+        ops_tasks.set_status(db, t, body.status, body.note)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    s = ops_browser.live_session(db, t.id)
+    if body.status == "awaiting_login":
+        ops_browser.back_to_login(db, t)          # вход не обнаружен / сессия 1С истекла → воркер отключается
+    elif s is not None and body.status in ("running", "waiting_approval"):
+        s.state = "running"
+        db.commit()
+    ops_browser.touch(db, t)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
+
+
+@router.post("/worker/tasks/{task_id}/result", name="ops_worker_task_result")
+def worker_task_result(task_id: int, body: TaskResultIn, request: Request, db: Session = Depends(get_db)):
+    t, c = _worker_task(task_id, request, db)
+    f = body.model_dump()
+    status = f.pop("status")
+    try:
+        ops_tasks.set_result(db, t, status, **f)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    ops_browser.tick_browser(db)               # контейнер и профиль удаляются сразу
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
 
 
 @router.post("/tasks/{task_id}/approve", name="ops_task_approve")
@@ -534,6 +628,10 @@ def my_banners(user: User = Depends(require_ops_user), db: Session = Depends(get
     Из карточки — только публичный логин агента для подсказки (systems.onec.login) и адрес базы."""
     admin = is_ops_admin(db, user)
     roles = effective_roles(db, user)
+    try:
+        ops_browser.tick_browser(db)
+    except ops_browser.BrowserError:
+        pass
     skills = {s.slug: s.title for s in db.query(OpsSkill).all()}
     items = []
     for t, c in ops_tasks.my_banners(db, user.email):
@@ -543,6 +641,7 @@ def my_banners(user: User = Depends(require_ops_user), db: Session = Depends(get
         items.append(ops_tasks.task_dict(t, c, admin=admin) | {
             "skill_title": skills.get(t.skill_slug), "onec_url": c.onec_url, "onec_login": c.onec_login,
             "base_busy_by": holder.id if holder else None,
+            "browser": ops_browser.session_dict(ops_browser.last_session(db, t.id)) if t.run_on == "server" else None,
         })
     return {"items": items}
 
@@ -583,6 +682,8 @@ def jobs_create(body: JobIn, user: User = Depends(require_ops_user), db: Session
         t, warnings = ops_tasks.create_task(db, c, s, body.inputs, body.mode, None, by=user.email, staff=not admin)
     except ops_tasks.TaskError as err:
         _task_err(err)
+    ops_browser.after_create(db, t, c, s, staff=not admin)
+    db.refresh(t)
     return {"ok": True, "task": ops_tasks.task_dict(t, c, admin=admin), "warnings": warnings}
 
 

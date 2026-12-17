@@ -156,4 +156,7 @@ export const CSS = `
 .opsx-field .opsx-input { min-width:0; width:100%; box-sizing:border-box; }
 .opsx-hint { font-size:12px; color:#64748b; }
 .opsx-skill-desc { font-size:13px; color:#334155; background:#f1f5f9; border-radius:6px; padding:8px 10px; margin-top:6px; white-space:pre-wrap; }
+.opsx-bscreen { flex-basis: 100%; margin-top: 8px; }
+.opsx-bscreen-frame { width: 100%; height: 70vh; min-height: 480px; border: 1px solid #d0d7de; border-radius: 8px; background: #111; }
+.opsx-lb { flex-wrap: wrap; }
 `

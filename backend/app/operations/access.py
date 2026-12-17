@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hmac
+import re
 import json
 import logging
 from typing import Iterable, Optional, Set
@@ -94,6 +95,13 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_jobs_companies": {"admin", "staff"},
     "ops_jobs_list": {"admin", "staff"},
     "ops_jobs_create": {"admin", "staff"},
+    # этап 2: экран серверного браузера и управление (автор или admin — проверяет обработчик)
+    "ops_task_viewer": {"admin", "staff"},
+    "ops_task_control": {"admin", "staff"},
+    # воркер серверного браузера — токен одного задания (X-Ops-Worker-Token), только своё задание
+    "ops_worker_task_get": {"worker"},
+    "ops_worker_task_status": {"worker"},
+    "ops_worker_task_result": {"worker"},
 }
 
 # ТЗ 1.1 п. 9 — скрытые компании. Маршруты, чьи обработчики фильтруют скрытые компании
@@ -120,6 +128,8 @@ HIDDEN_SAFE_ROUTES: Set[str] = {
     "ops_jobs_companies",
     "ops_jobs_list",
     "ops_jobs_create",
+    "ops_task_viewer",
+    "ops_task_control",
     # данных компаний не отдают вовсе
     "ops_ui_bundle",
     "ops_me",
@@ -191,13 +201,26 @@ def _agent_from_scope(scope) -> bool:
     return agent_token_ok(raw.decode("latin-1") if raw else None)
 
 
+_WORKER_PATH = re.compile(r"^/api/ops/worker/tasks/(\d+)(/|$)")
+
+
+def _worker_from_scope(scope) -> bool:
+    """Воркер серверного браузера: заголовок X-Ops-Worker-Token, подписанный на id задания из пути."""
+    m = _WORKER_PATH.match(scope.get("path") or "")
+    raw = dict(scope.get("headers") or []).get(b"x-ops-worker-token")
+    if not m or not raw:
+        return False
+    from app.operations.browser import worker_token_ok
+    return worker_token_ok(int(m.group(1)), raw.decode("latin-1"))
+
+
 def route_open_for(name: Optional[str], roles: Set[str]) -> bool:
     """Default deny + п. 9: не-admin проходит только на маршруты, фильтрующие скрытые.
     Роль agent (токен исполнителя) — только на свои маршруты ops_agent_* (очередь кабинета и задания)."""
     allowed = ROUTE_PERMISSIONS.get(name or "", set())
     if not roles or not (roles & allowed):
         return False
-    if "admin" in roles & allowed or "agent" in roles & allowed:
+    if "admin" in roles & allowed or "agent" in roles & allowed or "worker" in roles & allowed:
         return True
     return (name or "") in HIDDEN_SAFE_ROUTES
 
@@ -264,6 +287,8 @@ class OpsGateMiddleware:
             db.close()
         if _agent_from_scope(scope):
             roles = set(roles) | {"agent"}
+        if _worker_from_scope(scope):
+            roles = set(roles) | {"worker"}
 
         name = _route_name(fastapi_app, scope) if fastapi_app is not None else None
         if not route_open_for(name, roles):

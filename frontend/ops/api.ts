@@ -111,7 +111,7 @@ export interface OpsSkill {
 }
 export interface OpsTask {
   id: number; company_id: number; created_by: string | null; source: string | null; skill_slug: string
-  inputs: Record<string, unknown>; mode: string; text: string | null; status: string; status_note: string | null
+  inputs: Record<string, unknown>; mode: string; run_on?: string; text: string | null; status: string; status_note: string | null
   taken_at: string | null; taken_by: string | null; requested_at: string | null; started_at: string | null
   finished_at: string | null; result_summary: string | null; error: string | null; plan_edits: number | null
   journal_ref?: string | null; tokens_in?: number | null; tokens_out?: number | null; cost_usd?: number | null
@@ -124,7 +124,10 @@ export interface JobCompany { id: number; slug: string; name: string; bin: strin
 // Баннер «ждёт входа» (этап 1): операции автора со входом в 1С человеком. Пароля здесь нет и не будет.
 export interface OpsBanner extends OpsTask {
   skill_title: string | null; onec_url: string | null; onec_login: string | null; base_busy_by: number | null
+  // этап 2: серверный браузер (run_on = server); null — этап 1 (Chrome администратора)
+  browser?: BrowserSession | null
 }
+export interface BrowserSession { id: number; state: string; control: 'agent' | 'paused' | 'human'; started_at: string | null; finished_at: string | null; destroyed_at: string | null }
 export interface SkillSyncResult { ok: boolean; error?: string | null; total: number; created: number; updated: number; unchanged: number; missing_in_repo: number; invalid: number }
 
 export const TASK_STATUS: Record<string, string> = {
@@ -297,6 +300,9 @@ export function makeApi(ctx: Ctx) {
     cancelTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/cancel`, { method: 'POST' }),
     loginDone: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/login-done`, { method: 'POST' }),
     approveTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/approve`, { method: 'POST' }),
+    taskViewer: (taskId: number) => req<{ url: string; mode: 'input' | 'watch'; session: BrowserSession }>(`/tasks/${taskId}/viewer`),
+    taskControl: (taskId: number, control: 'agent' | 'paused' | 'human') =>
+      req<{ ok: boolean; session: BrowserSession }>(`/tasks/${taskId}/control`, { method: 'POST', body: JSON.stringify({ control }) }),
     dismissBanner: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/dismiss-banner`, { method: 'POST' }),
     jobCompanies: () => req<{ items: JobCompany[] }>('/jobs/companies').then((d) => d.items),
     jobs: () => req<{ items: OpsTask[] }>('/jobs').then((d) => d.items),
