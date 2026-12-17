@@ -2,7 +2,7 @@ export interface Ctx {
   apiUrl: string
   getToken: () => string | null
   basePath: string
-  view?: 'page' | 'settings'
+  view?: 'page' | 'settings' | 'banner'
 }
 
 export interface CompanyRow {
@@ -106,7 +106,7 @@ export interface CompanyDetail extends CompanyRow {
 export interface SkillInput { name: string; type?: string; required?: boolean; label?: string; options?: string[] }
 export interface OpsSkill {
   slug: string; title: string | null; version: string | null; status: string | null; description: string | null
-  mode_default: string | null; mode_max?: string; inputs: SkillInput[]; depends_on: string[]
+  mode_default: string | null; mode_max?: string; inputs: SkillInput[]; depends_on: string[]; needs?: string[]
   enabled_for_staff: boolean; missing_in_repo: boolean; synced_at: string | null
 }
 export interface OpsTask {
@@ -117,14 +117,24 @@ export interface OpsTask {
   journal_ref?: string | null; tokens_in?: number | null; tokens_out?: number | null; cost_usd?: number | null
   period: string | null; period_by_agent: boolean
   slug?: string; name?: string; bin?: string | null
+  login_flow?: boolean; login_deadline?: string | null; login_done_at?: string | null
+  approved_at?: string | null; approved_by?: string | null
+}
+// Баннер «ждёт входа» (этап 1): операции автора со входом в 1С человеком. Пароля здесь нет и не будет.
+export interface OpsBanner extends OpsTask {
+  skill_title: string | null; onec_url: string | null; onec_login: string | null; base_busy_by: number | null
 }
 export interface SkillSyncResult { ok: boolean; error?: string | null; total: number; created: number; updated: number; unchanged: number; missing_in_repo: number; invalid: number }
 
 export const TASK_STATUS: Record<string, string> = {
-  queued: 'в очереди', taken: 'взято', running: 'выполняется', waiting_approval: 'ждёт утверждения',
-  done: 'готово', failed: 'ошибка', cancelled: 'отменено',
+  queued: 'в очереди', awaiting_login: 'ждёт входа в 1С', login_done: 'ждём агента', taken: 'взято',
+  running: 'выполняется', waiting_approval: 'ждёт утверждения',
+  done: 'готово', failed: 'ошибка', cancelled: 'отменено', expired: 'истекло',
 }
-export const TASK_FINAL = ['done', 'failed', 'cancelled']
+export const TASK_FINAL = ['done', 'failed', 'cancelled', 'expired']
+// Событие окна: задание создано/изменено — баннер перечитывает состояние сразу, не дожидаясь опроса.
+export const TASKS_CHANGED = 'opsx-tasks-changed'
+export const notifyTasksChanged = () => window.dispatchEvent(new Event(TASKS_CHANGED))
 export const MODES = ['check', 'plan', 'execute']
 export const MODE_LABEL: Record<string, string> = { check: 'проверка', plan: 'план', execute: 'исполнение' }
 
@@ -284,6 +294,10 @@ export function makeApi(ctx: Ctx) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       }),
     cancelTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/cancel`, { method: 'POST' }),
+    loginDone: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/login-done`, { method: 'POST' }),
+    approveTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/approve`, { method: 'POST' }),
+    dismissBanner: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/dismiss-banner`, { method: 'POST' }),
+    myBanners: () => req<{ items: OpsBanner[] }>('/my/banners').then((d) => d.items),
     allTasks: (status?: string) =>
       req<{ items: OpsTask[] }>('/tasks' + (status ? `?status=${encodeURIComponent(status)}` : '')).then((d) => d.items),
     status: () => req<Status>('/status'),

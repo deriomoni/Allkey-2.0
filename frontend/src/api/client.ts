@@ -101,6 +101,8 @@ export interface Extension {
   bundle: string
   // Раздел рисует свой блок на странице «Настройки»
   settings?: boolean
+  // Раздел рисует свою полосу-уведомление над страницами сайта (состояние — с сервера)
+  banner?: boolean
 }
 
 export const extensionsApi = {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { usersApi } from '../api/client'
+import { ExtensionMount } from './ExtensionHost'
 import AuthModal from './AuthModal'
 import PurchaseModal from './PurchaseModal'
 
@@ -239,6 +240,10 @@ export default function Layout() {
           </div>
         )
       })()}
+
+      {isAuthenticated && extensions.filter((e) => e.banner).map((e) => (
+        <ExtensionMount key={'banner-' + e.key} ext={e} view="banner" />
+      ))}
 
       <Outlet />
 

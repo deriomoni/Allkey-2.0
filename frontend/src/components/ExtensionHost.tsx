@@ -6,14 +6,15 @@ import { API_URL, Extension, extensionsApi } from '../api/client'
 // Хост для разделов, которые сервер разрешил текущему пользователю (/users/me/extensions).
 // Бандл раздела отдаётся сервером только после проверки роли и в основную сборку не входит:
 // здесь нет ни его названия, ни маршрутов, ни кода.
-type View = 'page' | 'settings'
+type View = 'page' | 'settings' | 'banner'
 
 interface ExtensionModule {
   mount: (el: HTMLElement, ctx: { apiUrl: string; getToken: () => string | null; basePath: string; view: View }) => void
   unmount?: (el: HTMLElement) => void
 }
 
-// Встраивает бандл раздела в элемент. view='settings' — блок раздела на странице «Настройки».
+// Встраивает бандл раздела в элемент. view='settings' — блок раздела на странице «Настройки»;
+// view='banner' — полоса раздела над любой страницей сайта (Layout).
 export function ExtensionMount({ ext, view }: { ext: Extension; view: View }) {
   const ref = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')

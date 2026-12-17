@@ -470,6 +470,7 @@ def task_create(company_id: int, body: TaskIn, user: User = Depends(require_ops_
 def company_tasks(company_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
     c = _company_or_404(db, company_id, user)
     admin = is_ops_admin(db, user)
+    ops_tasks.tick(db)
     return {"items": [ops_tasks.task_dict(t, admin=admin) for t in ops_tasks.company_tasks(db, c.id)]}
 
 
@@ -500,6 +501,51 @@ def task_cancel(task_id: int, user: User = Depends(require_ops_user), db: Sessio
     return {"ok": True, "task": ops_tasks.task_dict(t, c, admin=admin)}
 
 
+def _task_action(task_id: int, user: User, db: Session, fn):
+    t, c = _task_or_404(db, task_id, user)
+    admin = is_ops_admin(db, user)
+    try:
+        fn(db, t, by=user.email, is_admin=admin)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c, admin=admin)}
+
+
+@router.post("/tasks/{task_id}/login-done", name="ops_task_login_done")
+def task_login_done(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """«Готово» на баннере: человек сам вошёл в 1С во вкладке, которую открыл сайт. Пароль сюда не передаётся."""
+    return _task_action(task_id, user, db, ops_tasks.login_done)
+
+
+@router.post("/tasks/{task_id}/approve", name="ops_task_approve")
+def task_approve(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    return _task_action(task_id, user, db, ops_tasks.approve)
+
+
+@router.post("/tasks/{task_id}/dismiss-banner", name="ops_task_dismiss_banner")
+def task_dismiss_banner(task_id: int, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    return _task_action(task_id, user, db, ops_tasks.dismiss_banner)
+
+
+@router.get("/my/banners", name="ops_my_banners")
+def my_banners(user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """Баннер «ждёт входа» на любой странице сайта: операции автора со входом человеком. Состояние — с сервера.
+    Из карточки — только публичный логин агента для подсказки (systems.onec.login) и адрес базы."""
+    admin = is_ops_admin(db, user)
+    roles = effective_roles(db, user)
+    skills = {s.slug: s.title for s in db.query(OpsSkill).all()}
+    items = []
+    for t, c in ops_tasks.my_banners(db, user.email):
+        if not company_visible(c, roles):
+            continue
+        holder = ops_tasks.base_holder(db, t.onec_base, exclude_id=t.id) if t.status == "queued" else None
+        items.append(ops_tasks.task_dict(t, c, admin=admin) | {
+            "skill_title": skills.get(t.skill_slug), "onec_url": c.onec_url, "onec_login": c.onec_login,
+            "base_busy_by": holder.id if holder else None,
+        })
+    return {"items": items}
+
+
 # Исполнитель (слушатель на компьютере администратора) — тот же токен OPS_AGENT_TOKEN.
 
 @router.get("/agent/tasks", name="ops_agent_tasks_list")
@@ -513,6 +559,15 @@ def _agent_task(db: Session, task_id: int):
     if t is None:
         raise HTTPException(status_code=404, detail="Not Found")
     return t, db.query(OpsCompany).filter(OpsCompany.id == t.company_id).first()
+
+
+@router.get("/agent/tasks/{task_id}", name="ops_agent_task_get")
+def agent_task_get(task_id: int, agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
+    """Одно задание: слушатель смотрит, не отменено ли оно и нажато ли «Подтвердить» (approved_at)."""
+    t, c = _agent_task(db, task_id)
+    ops_tasks.tick(db)
+    db.refresh(t)
+    return ops_tasks.task_dict(t, c) | {"onec_url": c.onec_url if c else None}
 
 
 @router.post("/agent/tasks/{task_id}/take", name="ops_agent_task_take")
@@ -725,12 +780,14 @@ def my_extensions(user: User = Depends(get_current_user), db: Session = Depends(
     roles = effective_roles(db, user)
     if "admin" not in roles:
         # сотрудник — только экран «Компании» (без «Служебного» и блока в «Настройках»); остальным — ничего
-        return [{"key": "ops", "title": "Компании", "path": "/x/ops", "bundle": "/api/ops/ui/bundle.js"}] \
-            if "staff" in roles else []
+        return [{"key": "ops", "title": "Компании", "path": "/x/ops", "bundle": "/api/ops/ui/bundle.js",
+                 "banner": True}] if "staff" in roles else []
     return [{
         "key": "ops", "title": "Компании", "path": "/x/ops", "bundle": "/api/ops/ui/bundle.js",
         # Бандл умеет рисовать блок для страницы «Настройки» (список admin модуля).
         "settings": True,
+        # и полосу «операция ждёт входа в 1С» над любой страницей сайта (этап 1, владелец 17.12.2026)
+        "banner": True,
     }, {
         # Служебное: синхронизация карточек и импорт отчётов — тот же бандл, вид по basePath.
         "key": "ops-service", "title": "Служебное", "path": "/x/ops-service", "bundle": "/api/ops/ui/bundle.js",

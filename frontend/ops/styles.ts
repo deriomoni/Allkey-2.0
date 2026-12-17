@@ -132,6 +132,18 @@ export const CSS = `
 .opsx-tst-waiting_approval { background:#fde047; color:#713f12; font-weight:700; box-shadow:0 0 0 2px #facc15; }
 .opsx-tst-done { background:#dcfce7; color:#166534; }
 .opsx-tst-failed { background:#fee2e2; color:#991b1b; }
+.opsx-tst-expired { background:#e2e8f0; color:#475569; }
+.opsx-tst-awaiting_login { background:#fde047; color:#713f12; font-weight:700; }
+.opsx-tst-login_done { background:#dbeafe; color:#1d4ed8; }
+.opsx-lb-wrap { max-width:1200px; margin:10px auto 0; padding:0 16px; display:flex; flex-direction:column; gap:8px; }
+.opsx-lb { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:10px 14px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; font-size:14px; }
+.opsx-lb-wait { background:#fef9c3; border-color:#facc15; }
+.opsx-lb-info { background:#eff6ff; border-color:#bfdbfe; }
+.opsx-lb-ok { background:#f0fdf4; border-color:#bbf7d0; }
+.opsx-lb-bad, .opsx-lb-err { background:#fef2f2; border-color:#fecaca; }
+.opsx-lb-text { flex:1 1 420px; }
+.opsx-lb-sub { color:#475569; font-size:13px; }
+.opsx-lb-actions { display:flex; gap:6px; flex-wrap:wrap; }
 .opsx-task-row { cursor:pointer; }
 .opsx-task-row:hover td { background:#f8fafc; }
 .opsx-task-wait td { background:#fefce8; }

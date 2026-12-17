@@ -82,6 +82,12 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_agent_task_take": {"agent"},
     "ops_agent_task_status": {"agent"},
     "ops_agent_task_result": {"agent"},
+    "ops_agent_task_get": {"agent"},
+    # вход в 1С человеком (этап 1, владелец 17.12.2026): баннер автора, «Готово», «Подтвердить», закрыть итог
+    "ops_my_banners": {"admin", "staff"},
+    "ops_task_login_done": {"admin", "staff"},
+    "ops_task_approve": {"admin", "staff"},
+    "ops_task_dismiss_banner": {"admin", "staff"},
 }
 
 # ТЗ 1.1 п. 9 — скрытые компании. Маршруты, чьи обработчики фильтруют скрытые компании
@@ -101,6 +107,10 @@ HIDDEN_SAFE_ROUTES: Set[str] = {
     "ops_company_tasks",
     "ops_task_get",
     "ops_task_cancel",
+    "ops_my_banners",
+    "ops_task_login_done",
+    "ops_task_approve",
+    "ops_task_dismiss_banner",
     # данных компаний не отдают вовсе
     "ops_ui_bundle",
     "ops_me",

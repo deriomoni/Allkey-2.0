@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Api, CompanyDetail, MODE_LABEL, MODES, OpsSkill, OpsTask, SkillInput, TASK_FINAL, TASK_STATUS } from './api'
+import { Api, CompanyDetail, MODE_LABEL, MODES, notifyTasksChanged, OpsSkill, OpsTask, SkillInput, TASK_FINAL, TASK_STATUS } from './api'
 import { fmtDateTime } from './CardParts'
 
 // B-lite.3 (allkey-ops docs/tz-operations-b-lite.md, раздел 4): блок «Операции» в карточке компании —
@@ -123,17 +123,29 @@ function LaunchModal({ api, c, isAdmin, onClose, onCreated }: {
   }
   const missing = (skill?.inputs || []).filter((i) => i.required && !(values[i.name] || '').trim())
 
+  // Этап 1 (вход в 1С человеком): вкладку 1С открываем в том же обработчике клика — иначе её заблокирует
+  // браузер. Открываем пустую сразу, адрес базы подставляем, когда сервер ответил «ждёт входа»; иначе закрываем.
+  const needsLogin = !!skill?.needs?.includes('1c') && !!c.onec.url
   const create = async () => {
     if (!skill) return
+    const tab = needsLogin ? window.open('', '_blank') : null
     setBusy(true); setError('')
     try {
       const inputs: Record<string, string> = {}
       for (const i of skill.inputs) if ((values[i.name] || '').trim()) inputs[i.name] = values[i.name].trim()
       const r = await api.createTask(c.id, { skill_slug: skill.slug, inputs, mode, text: text.trim() || undefined })
+      if (tab) {
+        if (r.task.status === 'awaiting_login' && c.onec.url) {
+          tab.opener = null
+          tab.location.href = c.onec.url
+        } else tab.close()   // база занята — вкладку откроет баннер, когда подойдёт очередь
+      }
+      notifyTasksChanged()
       if (r.warnings?.length) setWarnings(r.warnings)
       onCreated()
       if (!r.warnings?.length) onClose()
     } catch (e: any) {
+      tab?.close()
       setError(e.message)
     } finally {
       setBusy(false)
@@ -161,6 +173,7 @@ function LaunchModal({ api, c, isAdmin, onClose, onCreated }: {
                 {skills.map((s) => <option key={s.slug} value={s.slug}>{s.title || s.slug} ({s.slug})</option>)}
               </select>
               {skill?.description && <div className="opsx-skill-desc">{skill.description}</div>}
+              {needsLogin && <span className="opsx-hint">откроется вкладка 1С: войдите сами (пароль агенту не передаётся) и нажмите «Готово» на полосе вверху сайта</span>}
               {skill && skill.depends_on.length > 0 && <span className="opsx-hint">зависит от: {skill.depends_on.join(', ')}</span>}
             </label>
             {skill && skill.inputs.map((i) => (
@@ -217,7 +230,7 @@ export default function OperationsBlock({ api, c, isAdmin }: { api: Api; c: Comp
 
   const cancel = async (t: OpsTask) => {
     setBusy(t.id); setError('')
-    try { await api.cancelTask(t.id); await load() } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+    try { await api.cancelTask(t.id); await load(); notifyTasksChanged() } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
   const canLaunch = c.active && !c.missing_in_repo
 
@@ -246,7 +259,7 @@ export default function OperationsBlock({ api, c, isAdmin }: { api: Api; c: Comp
                     <td>{t.created_by || '—'}</td>
                     <td>{fmtDateTime(t.requested_at)}</td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      {t.status === 'queued' && !t.taken_at && (
+                      {['queued', 'awaiting_login', 'login_done'].includes(t.status) && !t.taken_at && (
                         <button className="opsx-link opsx-link-inline" disabled={busy === t.id} onClick={() => cancel(t)}>Отменить</button>
                       )}
                     </td>

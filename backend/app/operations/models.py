@@ -207,3 +207,14 @@ class OpsTask(Base):
     cost_usd = Column(Float, nullable=True)
     plan_edits = Column(Integer, nullable=True)
     error = Column(Text, nullable=True)
+    # Вход в 1С человеком (allkey-ops docs/tz-ops-browser-sessions.md, этап 1): задание скилла с needs: 1c
+    # ждёт, пока человек сам войдёт в 1С и нажмёт «Готово». Логин и пароль сюда не попадают никогда.
+    # awaiting_login → login_done → taken → running → done | failed; awaiting_login без «Готово» 15 мин → expired.
+    login_flow = Column(Boolean, nullable=False, default=False, server_default="false")
+    onec_base = Column(String, nullable=True, index=True)        # хост+путь базы: одна активная операция на базу
+    login_deadline = Column(DateTime(timezone=True), nullable=True)
+    login_done_at = Column(DateTime(timezone=True), nullable=True)
+    login_done_by = Column(String, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)  # «Подтвердить» на [стоп] (waiting_approval)
+    approved_by = Column(String, nullable=True)
+    banner_dismissed_at = Column(DateTime(timezone=True), nullable=True)

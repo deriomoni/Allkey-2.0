@@ -7,6 +7,7 @@ import OpsApp from './OpsApp'
 import AdminsPanel from './AdminsPanel'
 import ServiceScreen from './ServiceScreen'
 import { CSS } from './styles'
+import LoginBanner from './LoginBanner'
 
 const roots = new WeakMap<HTMLElement, Root>()
 
@@ -25,7 +26,9 @@ export function mount(el: HTMLElement, ctx: Ctx) {
   const page = ctx.basePath.endsWith('/ops-service')
     ? <ServiceScreen api={api} basePath={ctx.basePath} />
     : <OpsApp api={api} basePath={ctx.basePath} />
-  root.render(ctx.view === 'settings' ? <AdminsPanel api={api} /> : page)
+  // view='banner' — полоса «операция ждёт входа» над любой страницей сайта (только для раздела «Компании»).
+  if (ctx.view === 'banner') root.render(ctx.basePath.endsWith('/ops-service') ? null : <LoginBanner api={api} basePath={ctx.basePath} />)
+  else root.render(ctx.view === 'settings' ? <AdminsPanel api={api} /> : page)
 }
 
 export function unmount(el: HTMLElement) {
