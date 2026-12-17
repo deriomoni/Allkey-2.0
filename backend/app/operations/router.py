@@ -27,6 +27,7 @@ from app.operations import companies_xlsx
 from app.operations.config import get_ops_settings
 from app.operations.models import OpsCompany, OpsCompanyReport, OpsObligationFlag, OpsSkill, OpsTask
 from app.operations import tasks as ops_tasks
+from app.operations import jobs as ops_jobs
 from app.operations.skills import applies_failures, skill_dict, sync_skills
 from app.operations import obligations as obl
 from app.operations import card_edit
@@ -546,6 +547,45 @@ def my_banners(user: User = Depends(require_ops_user), db: Session = Depends(get
     return {"items": items}
 
 
+# --- Экран «Задания» (сотрудники): свои компании, открытые скиллы, без свободного текста ----------------
+
+class JobIn(BaseModel):
+    company_id: int
+    skill_slug: str
+    inputs: Optional[dict] = None
+    mode: Optional[str] = None
+
+
+@router.get("/jobs/companies", name="ops_jobs_companies")
+def jobs_companies(user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """Компании, по которым пользователь ставит задания: сотрудник — свои (ответственный или явный доступ)."""
+    admin = is_ops_admin(db, user)
+    return {"items": [{"id": c.id, "slug": c.slug, "name": c.name, "bin": c.bin, "has_onec": bool(c.onec_url)}
+                      for c in ops_jobs.my_companies(db, user, admin)]}
+
+
+@router.get("/jobs", name="ops_jobs_list")
+def jobs_list(user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    """Задания: сотрудник — только свои, администратор — все."""
+    admin = is_ops_admin(db, user)
+    ops_tasks.tick(db)
+    return {"items": [ops_tasks.task_dict(t, c, admin=admin) for t, c in ops_jobs.my_tasks(db, user, admin)]}
+
+
+@router.post("/jobs", name="ops_jobs_create")
+def jobs_create(body: JobIn, user: User = Depends(require_ops_user), db: Session = Depends(get_db)):
+    admin = is_ops_admin(db, user)
+    c = db.query(OpsCompany).filter(OpsCompany.id == body.company_id).first()
+    if not ops_jobs.can_launch(db, user, admin, c):
+        raise HTTPException(status_code=404, detail="Not Found")   # чужая компания для сотрудника не существует
+    s = db.query(OpsSkill).filter(OpsSkill.slug == body.skill_slug).first()
+    try:
+        t, warnings = ops_tasks.create_task(db, c, s, body.inputs, body.mode, None, by=user.email, staff=not admin)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c, admin=admin), "warnings": warnings}
+
+
 # Исполнитель (слушатель на компьютере администратора) — тот же токен OPS_AGENT_TOKEN.
 
 @router.get("/agent/tasks", name="ops_agent_tasks_list")
@@ -800,13 +840,18 @@ def my_extensions(user: User = Depends(get_current_user), db: Session = Depends(
     if "admin" not in roles:
         # сотрудник — только экран «Компании» (без «Служебного» и блока в «Настройках»); остальным — ничего
         return [{"key": "ops", "title": "Компании", "path": "/x/ops", "bundle": "/api/ops/ui/bundle.js",
-                 "banner": True}] if "staff" in roles else []
+                 "banner": True},
+                {"key": "ops-jobs", "title": "Задания", "path": "/x/ops-jobs", "bundle": "/api/ops/ui/bundle.js"},
+                ] if "staff" in roles else []
     return [{
         "key": "ops", "title": "Компании", "path": "/x/ops", "bundle": "/api/ops/ui/bundle.js",
         # Бандл умеет рисовать блок для страницы «Настройки» (список admin модуля).
         "settings": True,
         # и полосу «операция ждёт входа в 1С» над любой страницей сайта (этап 1, владелец 17.12.2026)
         "banner": True,
+    }, {
+        # «Задания»: запуск открытых скиллов без свободного текста и статусы заданий (тот же бандл).
+        "key": "ops-jobs", "title": "Задания", "path": "/x/ops-jobs", "bundle": "/api/ops/ui/bundle.js",
     }, {
         # Служебное: синхронизация карточек и импорт отчётов — тот же бандл, вид по basePath.
         "key": "ops-service", "title": "Служебное", "path": "/x/ops-service", "bundle": "/api/ops/ui/bundle.js",

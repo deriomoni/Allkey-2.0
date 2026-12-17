@@ -148,7 +148,7 @@ def test_admin_everything(env):
     assert len(items) == 3 and any(i["hidden"] for i in items)
     assert client.get(f"/api/ops/companies/{ids['alfa']}", headers=hdr["owner"]).status_code == 200
     ext = client.get("/users/me/extensions", headers=hdr["owner"]).json()
-    assert [e["key"] for e in ext] == ["ops", "ops-service"]
+    assert [e["key"] for e in ext] == ["ops", "ops-jobs", "ops-service"]
 
 
 def test_staff_sees_list_not_admin_parts(env):
@@ -174,7 +174,7 @@ def test_staff_sees_list_not_admin_parts(env):
     assert r.status_code == 404
     # в меню — только «Компании», без «Служебного»
     ext = client.get("/users/me/extensions", headers=h).json()
-    assert [(e["key"], e.get("settings")) for e in ext] == [("ops", None)]
+    assert [(e["key"], e.get("settings")) for e in ext] == [("ops", None), ("ops-jobs", None)]
 
 
 @pytest.mark.parametrize("who", ["client", "anon"])

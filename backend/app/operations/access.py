@@ -90,6 +90,10 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_task_login_done": {"admin", "staff"},
     "ops_task_approve": {"admin", "staff"},
     "ops_task_dismiss_banner": {"admin", "staff"},
+    # экран «Задания»: свои компании (ответственный / явный доступ), открытые скиллы, без свободного текста
+    "ops_jobs_companies": {"admin", "staff"},
+    "ops_jobs_list": {"admin", "staff"},
+    "ops_jobs_create": {"admin", "staff"},
 }
 
 # ТЗ 1.1 п. 9 — скрытые компании. Маршруты, чьи обработчики фильтруют скрытые компании
@@ -113,6 +117,9 @@ HIDDEN_SAFE_ROUTES: Set[str] = {
     "ops_task_login_done",
     "ops_task_approve",
     "ops_task_dismiss_banner",
+    "ops_jobs_companies",
+    "ops_jobs_list",
+    "ops_jobs_create",
     # данных компаний не отдают вовсе
     "ops_ui_bundle",
     "ops_me",

@@ -8,6 +8,8 @@
     python -m app.operations.cli kgd-fetch --out PATH   # API КГД по всем живым карточкам → JSON вне репозитория
     python -m app.operations.cli grant-staff --email user@example.com   # роль «сотрудник» (экран «Компании»)
     python -m app.operations.cli revoke-staff --email user@example.com
+    python -m app.operations.cli assign --email user@example.com --slug S     # компания на экране «Задания» сотрудника
+    python -m app.operations.cli unassign --email user@example.com --slug S
     python -m app.operations.cli reports-load --file rows.json  # строки форм в ops_company_reports, только добавление
     python -m app.operations.cli reports-load --file plan.json --replace-source plan  # план поверх старого плана
     python -m app.operations.cli cabinet-queue list [--json]          # очередь на вход в кабинет (knp-watch)
@@ -74,6 +76,10 @@ def main(argv=None) -> int:
     gs.add_argument("--email", required=True)
     rs = sub.add_parser("revoke-staff")
     rs.add_argument("--email", required=True)
+    for name in ("assign", "unassign"):
+        asg = sub.add_parser(name)
+        asg.add_argument("--email", required=True)
+        asg.add_argument("--slug", required=True)
     kf = sub.add_parser("kgd-fetch")
     kf.add_argument("--out", required=True, help="файл JSON (вне репозиториев)")
     kf.add_argument("--bins", default="", help="только эти БИН через запятую")
@@ -128,6 +134,20 @@ def main(argv=None) -> int:
                 return 0
             ok = revoke_staff(db, u.id)
             print("Роль «сотрудник» снята." if ok else "У пользователя не было роли «сотрудник».")
+            return 0 if ok else 1
+        if args.cmd in ("assign", "unassign"):
+            from app.operations import jobs as ops_jobs
+            from app.operations.models import OpsCompany
+            u = user_by_email(db, args.email)
+            c = db.query(OpsCompany).filter(OpsCompany.slug == args.slug).first()
+            if u is None or c is None:
+                print("Пользователь или компания не найдены.")
+                return 1
+            if args.cmd == "assign":
+                print("Доступ к компании выдан." if ops_jobs.assign(db, u, c) else "Доступ уже был.")
+                return 0
+            ok = ops_jobs.unassign(db, u, c)
+            print("Доступ к компании снят." if ok else "Доступа к компании не было.")
             return 0 if ok else 1
         if args.cmd == "cabinet-queue":
             return _cabinet_queue(db, args)

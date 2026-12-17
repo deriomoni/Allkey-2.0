@@ -47,7 +47,7 @@ export function TaskDetail({ t, isAdmin, agentUrl }: { t: OpsTask; isAdmin: bool
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4']
 
-function InputField({ spec, value, onChange }: { spec: SkillInput; value: string; onChange: (v: string) => void }) {
+export function InputField({ spec, value, onChange }: { spec: SkillInput; value: string; onChange: (v: string) => void }) {
   const type = spec.type || 'text'
   if (type === 'month') return <input type="month" className="opsx-input" value={value} onChange={(e) => onChange(e.target.value)} />
   if (type === 'date') return <input type="date" className="opsx-input" value={value} onChange={(e) => onChange(e.target.value)} />
@@ -87,7 +87,7 @@ function InputField({ spec, value, onChange }: { spec: SkillInput; value: string
 }
 
 // Подпись к необязательному периоду (владелец 14.12.2026): пусто — агент продолжит, где остановился.
-function inputHint(spec: SkillInput): string | null {
+export function inputHint(spec: SkillInput): string | null {
   if (spec.required) return null
   if (spec.name === 'start_date' || spec.name === 'period') return 'оставьте пустым — агент продолжит, где остановился'
   return null

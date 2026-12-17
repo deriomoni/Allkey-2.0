@@ -120,6 +120,7 @@ export interface OpsTask {
   login_flow?: boolean; login_deadline?: string | null; login_done_at?: string | null; tab_opened_at?: string | null
   approved_at?: string | null; approved_by?: string | null
 }
+export interface JobCompany { id: number; slug: string; name: string; bin: string | null; has_onec: boolean }
 // Баннер «ждёт входа» (этап 1): операции автора со входом в 1С человеком. Пароля здесь нет и не будет.
 export interface OpsBanner extends OpsTask {
   skill_title: string | null; onec_url: string | null; onec_login: string | null; base_busy_by: number | null
@@ -297,6 +298,12 @@ export function makeApi(ctx: Ctx) {
     loginDone: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/login-done`, { method: 'POST' }),
     approveTask: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/approve`, { method: 'POST' }),
     dismissBanner: (taskId: number) => req<{ ok: boolean; task: OpsTask }>(`/tasks/${taskId}/dismiss-banner`, { method: 'POST' }),
+    jobCompanies: () => req<{ items: JobCompany[] }>('/jobs/companies').then((d) => d.items),
+    jobs: () => req<{ items: OpsTask[] }>('/jobs').then((d) => d.items),
+    createJob: (body: { company_id: number; skill_slug: string; inputs: Record<string, string>; mode?: string }) =>
+      req<{ ok: boolean; task: OpsTask; warnings: string[] }>('/jobs', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }),
     myBanners: () => req<{ items: OpsBanner[] }>('/my/banners').then((d) => d.items),
     allTasks: (status?: string) =>
       req<{ items: OpsTask[] }>('/tasks' + (status ? `?status=${encodeURIComponent(status)}` : '')).then((d) => d.items),
