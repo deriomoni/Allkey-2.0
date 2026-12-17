@@ -162,3 +162,19 @@ def test_without_onec_url_old_flow(env):
     t = _create(client, hdr, ids["alfa"]).json()["task"]     # адреса базы нет → прежняя очередь
     assert (t["status"], t["login_flow"]) == ("queued", False)
     assert t["id"] in _agent_ids(client)
+
+
+def test_listener_opens_tab(env):
+    client, hdr, ids, db, *_ = env
+    _setup(db, ids)
+    tid = _create(client, hdr, ids["alfa"]).json()["task"]["id"]
+    w = client.get("/api/ops/agent/login-wait", headers=AGENT).json()["items"]
+    assert w == [{"id": tid, "slug": "alfa", "skill_slug": "bank-align", "onec_url": URL, "tab_opened_at": None}]
+    assert client.get("/api/ops/agent/login-wait", headers=hdr["owner"]).status_code == 404
+    r = client.post(f"/api/ops/agent/tasks/{tid}/tab-opened", headers=AGENT).json()["task"]
+    assert r["tab_opened_at"] and r["status"] == "awaiting_login"
+    b = client.get("/api/ops/my/banners", headers=hdr["owner"]).json()["items"][0]
+    assert b["tab_opened_at"]
+    client.post(f"/api/ops/tasks/{tid}/login-done", headers=hdr["owner"])
+    assert client.get("/api/ops/agent/login-wait", headers=AGENT).json()["items"] == []
+    assert client.post(f"/api/ops/agent/tasks/{tid}/tab-opened", headers=AGENT).status_code == 409

@@ -13,19 +13,23 @@ function minutesLeft(iso?: string | null): number | null {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60000))
 }
 
-function openOnec(url: string | null) {
-  if (url) window.open(url, '_blank', 'noopener')
-}
-
 function Line({ b }: { b: OpsBanner }) {
   const op = <>Операция <b>{b.skill_title || b.skill_slug}</b> #{b.id} по <b>{b.name}</b></>
   switch (b.status) {
     case 'awaiting_login': {
       const left = minutesLeft(b.login_deadline)
+      if (!b.tab_opened_at) return (
+        <>
+          {op} ждёт входа. Агент открывает вкладку 1С в Chrome (группа вкладок Claude)…
+          {left != null && <span className="opsx-lb-sub"> Если вкладка не появится за {left} мин. — слушатель не запущен.</span>}
+          {b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}
+        </>
+      )
       return (
         <>
-          {op} ждёт входа. Войдите в 1С{b.onec_login && <> (логин: <b>{b.onec_login}</b>)</>}, введите пароль и
-          нажмите «Готово».{left != null && <span className="opsx-lb-sub"> Осталось {left} мин.</span>}
+          {op} ждёт входа. Во вкладке 1С, которую агент открыл в Chrome (группа вкладок Claude), войдите
+          {b.onec_login && <> (логин: <b>{b.onec_login}</b>)</>}, введите пароль и нажмите «Готово».
+          {left != null && <span className="opsx-lb-sub"> Осталось {left} мин.</span>}
           {b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}
         </>
       )
@@ -96,7 +100,6 @@ export default function LoginBanner({ api, basePath }: { api: Api; basePath: str
               {b.status === 'awaiting_login' && <>
                 <button className="opsx-btn opsx-btn-primary opsx-btn-sm" disabled={busy === b.id}
                   onClick={() => act(b.id, () => api.loginDone(b.id))}>Готово</button>
-                <button className="opsx-btn opsx-btn-sm" onClick={() => openOnec(b.onec_url)}>Открыть 1С снова</button>
               </>}
               {b.status === 'waiting_approval' && !b.approved_at && (
                 <button className="opsx-btn opsx-btn-primary opsx-btn-sm" disabled={busy === b.id}

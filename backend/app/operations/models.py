@@ -213,6 +213,9 @@ class OpsTask(Base):
     login_flow = Column(Boolean, nullable=False, default=False, server_default="false")
     onec_base = Column(String, nullable=True, index=True)        # хост+путь базы: одна активная операция на базу
     login_deadline = Column(DateTime(timezone=True), nullable=True)
+    # Вкладку 1С открывает слушатель в своей группе вкладок Chrome (вкладка, открытая сайтом, расширению
+    # недоступна, а сессия веб-клиента 1С живёт во вкладке входа). Отметка — когда открыл.
+    tab_opened_at = Column(DateTime(timezone=True), nullable=True)
     login_done_at = Column(DateTime(timezone=True), nullable=True)
     login_done_by = Column(String, nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)  # «Подтвердить» на [стоп] (waiting_approval)

@@ -83,6 +83,8 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_agent_task_status": {"agent"},
     "ops_agent_task_result": {"agent"},
     "ops_agent_task_get": {"agent"},
+    "ops_agent_login_wait": {"agent"},
+    "ops_agent_task_tab_opened": {"agent"},
     # вход в 1С человеком (этап 1, владелец 17.12.2026): баннер автора, «Готово», «Подтвердить», закрыть итог
     "ops_my_banners": {"admin", "staff"},
     "ops_task_login_done": {"admin", "staff"},

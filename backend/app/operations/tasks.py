@@ -6,7 +6,8 @@
 не удаляются.
 
 Вход в 1С человеком (allkey-ops docs/tz-ops-browser-sessions.md, этап 1, владелец 17.12.2026). Задание скилла
-с `needs: 1c` по компании с адресом базы: сайт открывает вкладку 1С, человек сам входит и жмёт «Готово».
+с `needs: 1c` по компании с адресом базы: слушатель открывает вкладку 1С в своей группе Chrome (вкладку, открытую
+сайтом, расширение не видит, а сессия 1С живёт во вкладке входа), человек входит в ней и жмёт «Готово».
 Агент получает задание только после «Готово» (login_done) — пока awaiting_login, его нет в /agent/tasks, и
 страницу 1С агент не читает. Логин и пароль сюда не передаются. Одна активная операция на базу 1С,
 следующая ждёт в queued. Ожидание входа — 15 минут, потом expired. Сроки считаются лениво (`tick`) при
@@ -102,6 +103,7 @@ def base_holder(db: Session, base: Optional[str], exclude_id: Optional[int] = No
 
 
 def _start_login_wait(t: OpsTask, note: Optional[str] = None) -> None:
+    """Ждём входа. tab_opened_at не сбрасывается: вкладка слушателя по этой базе остаётся открытой."""
     t.status, t.login_deadline = "awaiting_login", _now() + LOGIN_TTL
     t.login_done_at = t.login_done_by = None
     t.taken_at = t.taken_by = None
@@ -317,6 +319,24 @@ def login_done(db: Session, t: OpsTask, by: str, is_admin: bool) -> OpsTask:
     return t
 
 
+def login_waiting(db: Session) -> List[Tuple[OpsTask, OpsCompany]]:
+    """Слушателю: задания, ждущие входа, — чтобы открыть вкладку базы в своей группе. Страницу он не читает."""
+    tick(db)
+    return (db.query(OpsTask, OpsCompany).join(OpsCompany, OpsCompany.id == OpsTask.company_id)
+            .filter(OpsTask.status == "awaiting_login", OpsTask.login_flow.is_(True))
+            .order_by(OpsTask.requested_at, OpsTask.id).all())
+
+
+def tab_opened(db: Session, t: OpsTask) -> OpsTask:
+    """Слушатель открыл (или нашёл) вкладку базы на форме входа. С этого момента — 15 минут на вход."""
+    if t.status != "awaiting_login":
+        raise TaskError("задание не ждёт входа", 409)
+    t.tab_opened_at, t.login_deadline = _now(), _now() + LOGIN_TTL
+    db.commit()
+    db.refresh(t)
+    return t
+
+
 def approve(db: Session, t: OpsTask, by: str, is_admin: bool) -> OpsTask:
     """«Подтвердить» на [стоп]: агент продолжит необратимые шаги, только если их разрешает манифест скилла."""
     _author_or_admin(t, by, is_admin, "подтвердить")
@@ -388,6 +408,7 @@ def task_dict(t: OpsTask, c: Optional[OpsCompany] = None, admin: bool = True) ->
         "plan_edits": t.plan_edits, "error": t.error,
     }
     d |= {"login_flow": bool(t.login_flow), "login_deadline": iso(t.login_deadline),
+          "tab_opened_at": iso(t.tab_opened_at),
           "login_done_at": iso(t.login_done_at), "approved_at": iso(t.approved_at), "approved_by": t.approved_by}
     d["period"], d["period_by_agent"] = period_label(t)
     if not admin:

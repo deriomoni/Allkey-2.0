@@ -117,7 +117,7 @@ export interface OpsTask {
   journal_ref?: string | null; tokens_in?: number | null; tokens_out?: number | null; cost_usd?: number | null
   period: string | null; period_by_agent: boolean
   slug?: string; name?: string; bin?: string | null
-  login_flow?: boolean; login_deadline?: string | null; login_done_at?: string | null
+  login_flow?: boolean; login_deadline?: string | null; login_done_at?: string | null; tab_opened_at?: string | null
   approved_at?: string | null; approved_by?: string | null
 }
 // Баннер «ждёт входа» (этап 1): операции автора со входом в 1С человеком. Пароля здесь нет и не будет.

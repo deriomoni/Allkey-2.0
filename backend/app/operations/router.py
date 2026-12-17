@@ -561,6 +561,25 @@ def _agent_task(db: Session, task_id: int):
     return t, db.query(OpsCompany).filter(OpsCompany.id == t.company_id).first()
 
 
+@router.get("/agent/login-wait", name="ops_agent_login_wait")
+def agent_login_wait(agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
+    """Задания, ждущие входа: слушатель открывает вкладку базы в своей группе Chrome и ничего в ней не читает.
+    Только то, что нужно для вкладки: id, slug, адрес базы, открыта ли уже вкладка."""
+    return {"items": [{"id": t.id, "slug": c.slug, "skill_slug": t.skill_slug, "onec_url": c.onec_url,
+                       "tab_opened_at": t.tab_opened_at.isoformat() if t.tab_opened_at else None}
+                      for t, c in ops_tasks.login_waiting(db)]}
+
+
+@router.post("/agent/tasks/{task_id}/tab-opened", name="ops_agent_task_tab_opened")
+def agent_task_tab_opened(task_id: int, agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
+    t, c = _agent_task(db, task_id)
+    try:
+        ops_tasks.tab_opened(db, t)
+    except ops_tasks.TaskError as err:
+        _task_err(err)
+    return {"ok": True, "task": ops_tasks.task_dict(t, c)}
+
+
 @router.get("/agent/tasks/{task_id}", name="ops_agent_task_get")
 def agent_task_get(task_id: int, agent: str = Depends(require_ops_agent), db: Session = Depends(get_db)):
     """Одно задание: слушатель смотрит, не отменено ли оно и нажато ли «Подтвердить» (approved_at)."""
