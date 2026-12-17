@@ -244,3 +244,14 @@ class OpsBrowserSession(Base):
     finished_at = Column(DateTime(timezone=True), nullable=True)
     destroyed_at = Column(DateTime(timezone=True), nullable=True)
     error = Column(Text, nullable=True)
+
+
+class OpsNotifySent(Base):
+    """Отправленные письма об уведомлениях КГД — чтобы одно уведомление не уходило дважды."""
+
+    __tablename__ = "ops_notify_sent"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String, nullable=False, unique=True, index=True)
+    subject = Column(Text, nullable=True)
+    sent_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

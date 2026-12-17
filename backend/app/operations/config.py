@@ -47,6 +47,15 @@ class OpsSettings(BaseSettings):
     ops_browser_idle_min: int = 10
     ops_staff_runs_per_day: int = 10           # запусков на сотрудника в сутки
 
+    # Письма об уведомлениях из кабинета налогоплательщика (владелец, 18.12.2026). SMTP ящика-отправителя —
+    # только в .env сервера. Пусто — письма не уходят (ответ /agent/notify это сообщает).
+    ops_notify_email: str = ""
+    ops_mail_from: str = ""
+    ops_smtp_host: str = ""
+    ops_smtp_port: int = 587
+    ops_smtp_user: str = ""
+    ops_smtp_password: Optional[SecretStr] = None
+
 
 @lru_cache()
 def get_ops_settings() -> OpsSettings:

@@ -99,6 +99,8 @@ ROUTE_PERMISSIONS: dict[str, Set[str]] = {
     "ops_task_viewer": {"admin", "staff"},
     "ops_task_control": {"admin", "staff"},
     # воркер серверного браузера — токен одного задания (X-Ops-Worker-Token), только своё задание
+    "ops_agent_sync": {"agent"},
+    "ops_agent_notify": {"agent"},
     "ops_worker_task_get": {"worker"},
     "ops_worker_task_status": {"worker"},
     "ops_worker_task_result": {"worker"},

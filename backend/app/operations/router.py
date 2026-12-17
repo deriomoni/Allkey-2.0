@@ -29,6 +29,8 @@ from app.operations.models import OpsCompany, OpsCompanyReport, OpsObligationFla
 from app.operations import tasks as ops_tasks
 from app.operations import jobs as ops_jobs
 from app.operations import browser as ops_browser
+from app.operations import mail as ops_mail
+from app.operations.refresh import refresh_from_main
 from app.operations.skills import applies_failures, skill_dict, sync_skills
 from app.operations import obligations as obl
 from app.operations import card_edit
@@ -700,6 +702,30 @@ def _agent_task(db: Session, task_id: int):
     if t is None:
         raise HTTPException(status_code=404, detail="Not Found")
     return t, db.query(OpsCompany).filter(OpsCompany.id == t.company_id).first()
+
+
+@router.post("/agent/sync", name="ops_agent_sync")
+def agent_sync(db: Session = Depends(get_db)):
+    """Сразу после прогона: слить main allkey-ops в клон сервера и синхронизировать сайт (владелец, 18.12.2026)."""
+    return refresh_from_main(db)
+
+
+class NotifyIn(BaseModel):
+    slug: str
+    key: str                     # устойчивый ключ уведомления: <slug>:<номер> или <slug>:<дата>:<вид>
+    subject: str
+    body: str
+    urgent: bool = False
+
+
+@router.post("/agent/notify", name="ops_agent_notify")
+def agent_notify(body: NotifyIn, db: Session = Depends(get_db)):
+    """Письмо о новом уведомлении из кабинета налогоплательщика на OPS_NOTIFY_EMAIL. Дубликаты отсекаются по key."""
+    c = db.query(OpsCompany).filter(OpsCompany.slug == body.slug).first()
+    if c is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    key = body.key if body.key.startswith(c.slug + ":") else f"{c.slug}:{body.key}"
+    return ops_mail.notify_notice(db, c.name, key, body.subject, body.body, body.urgent)
 
 
 @router.get("/agent/login-wait", name="ops_agent_login_wait")

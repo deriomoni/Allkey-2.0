@@ -39,6 +39,13 @@ services:
       OPS_REPO_PUSH: ${OPS_REPO_PUSH:-true}
       # токен исполнителя knp-watch (только очередь кабинета); значение — только в .env сервера
       OPS_AGENT_TOKEN: ${OPS_AGENT_TOKEN:-}
+      # письма об уведомлениях КГД (владелец, 18.12.2026): адрес получателя; SMTP ящика-отправителя — только в .env
+      OPS_NOTIFY_EMAIL: ${OPS_NOTIFY_EMAIL:-info@artyoffice.kz}
+      OPS_MAIL_FROM: ${OPS_MAIL_FROM:-}
+      OPS_SMTP_HOST: ${OPS_SMTP_HOST:-}
+      OPS_SMTP_PORT: ${OPS_SMTP_PORT:-587}
+      OPS_SMTP_USER: ${OPS_SMTP_USER:-}
+      OPS_SMTP_PASSWORD: ${OPS_SMTP_PASSWORD:-}
     volumes:
       # клон allkey-ops на сервере (карточки; решения из UI коммитятся в него от системы)
       - /root/arty-ops:/arty-ops
