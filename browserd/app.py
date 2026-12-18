@@ -1,13 +1,15 @@
 """browserd — серверные браузеры для операций (этап 2, allkey-ops docs/tz-ops-browser-sessions.md).
 
-На операцию — свой контейнер Chromium с веб-трансляцией экрана (KasmVNC, образ linuxserver/chromium) во внутренней
+На операцию — свой контейнер Chromium с веб-трансляцией экрана (Selkies, образ linuxserver/chromium) во внутренней
 сети, без опубликованных портов. Профиль и куки — в tmpfs контейнера: удаляются вместе с ним.
 
 * API для бэкенда allkey (заголовок X-Browserd-Token, общий секрет OPS_BROWSERD_TOKEN):
   POST /sessions, GET /sessions/{id}, POST|DELETE /sessions/{id}/worker, DELETE /sessions/{id}, GET /stats.
 * Экран для iframe: /browser/s/{id}/… (nginx api.allkey.kz/browser/ → сюда). Вход — по одноразовой ссылке,
   подписанной бэкендом (?t=…), дальше — cookie этой сессии. В режиме watch ввод с клавиатуры и мыши
-  до браузера не доходит (фильтр RFB-сообщений 4/5/6 от клиента).
+  до браузера не доходит: прокси входит в Selkies по паролю «только просмотр» (роль viewer — сервер Selkies сам
+  не принимает клавиатуру, мышь, буфер обмена и файлы), в режиме input — по паролю управления. Пароли
+  выводятся из общего секрета и случайной соли контейнера, человеку и агенту не выдаются.
 * Воркер (агент) запускается ТОЛЬКО по POST /sessions/{id}/worker — после «Готово». Он в сетевом пространстве
   контейнера браузера и видит CDP на localhost:9222; до этого соединения с браузером у агента нет.
 * Сторож: контейнеры старше SESSION_MAX_MIN (+5 мин) удаляются, даже если бэкенд молчит; журналы и скриншоты
@@ -16,10 +18,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
 import os
+import secrets
 import shutil
 import time
 from pathlib import Path
@@ -69,6 +73,30 @@ def _sign(msg: str) -> str:
     return hmac.new(TOKEN.encode(), msg.encode(), hashlib.sha256).hexdigest()
 
 
+AUTH_USER = "opsb"
+
+
+def _passwords(labels: dict) -> tuple[str, str]:
+    """(управление, просмотр) для контейнера: HMAC от общего секрета и соли из метки — хранить не нужно."""
+    salt, sid = labels.get("opsb.salt", ""), labels.get("opsb.id", "")
+    return _sign(f"pw:input:{sid}:{salt}")[:40], _sign(f"pw:watch:{sid}:{salt}")[:40]
+
+
+def _auth_header(c, mode: str) -> str:
+    ctl, view = _passwords(c.labels or {})
+    pw = ctl if mode == "input" else view
+    return "Basic " + base64.b64encode(f"{AUTH_USER}:{pw}".encode()).decode()
+
+
+def _own(*paths: Path) -> None:
+    """Каталоги сессии — пользователю 1000: под ним работают Chromium (загрузки) и воркер (журнал, скриншоты)."""
+    for p in paths:
+        try:
+            os.chown(p, 1000, 1000)
+        except OSError:
+            pass
+
+
 def _get(name: str):
     try:
         return dk.containers.get(name)
@@ -98,6 +126,7 @@ async def create(request: Request):
     d = _session_dir(sid)
     (d / "downloads").mkdir(parents=True, exist_ok=True)
     (d / "steps").mkdir(parents=True, exist_ok=True)
+    _own(d, d / "downloads", d / "steps")
     # Белый список адресов: всё запрещено, кроме хоста 1С и платформ из манифеста. Пароли браузер не сохраняет.
     policy = {"URLBlocklist": ["*"], "URLAllowlist": hosts + ["about:blank", "chrome://*"],
               "PasswordManagerEnabled": False, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False,
@@ -105,13 +134,22 @@ async def create(request: Request):
               "SyncDisabled": True}
     (d / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     host_d = f"{HOST_DATA_DIR}/s{sid}"
+    labels = {"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time())),
+              "opsb.salt": secrets.token_hex(16)}
+    ctl, view = _passwords(labels)
     dk.containers.run(
         IMAGE, name=_name(sid), detach=True, network=NETWORK, shm_size="1g", mem_limit=MEM_LIMIT,
-        nano_cpus=1_000_000_000, labels={"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time()))},
+        nano_cpus=1_000_000_000, labels=labels,
         environment={
             "PUID": "1000", "PGID": "1000", "TZ": "Asia/Almaty", "SUBFOLDER": f"/browser/s/{sid}/",
             "TITLE": "allkey · 1С", "NO_DECOR": "true",
             "CHROME_CLI": f"--remote-debugging-port=9222 --no-first-run --disable-features=Translate {url}",
+            # Selkies: вход только через прокси browserd; роль viewer режет ввод на стороне сервера трансляции
+            "SELKIES_ENABLE_BASIC_AUTH": "true", "SELKIES_BASIC_AUTH_USER": AUTH_USER,
+            "SELKIES_BASIC_AUTH_PASSWORD": ctl, "SELKIES_BASIC_AUTH_VIEWONLY_PASSWORD": view,
+            "SELKIES_ENABLE_CLIPBOARD": "in",          # вставить в 1С можно, вынести из сессии — нет
+            "SELKIES_FILE_TRANSFERS": "none", "SELKIES_COMMAND_ENABLED": "false",
+            "SELKIES_UI_SHOW_SIDEBAR": "false", "SELKIES_AUDIO_ON_START": "false",
         },
         tmpfs={"/config": "size=512m"},           # профиль и куки — только в памяти контейнера
         volumes={f"{host_d}/policy.json": {"bind": "/etc/chromium/policies/managed/allkey.json", "mode": "ro"},
@@ -129,8 +167,9 @@ async def status(sid: int, request: Request):
     ready = False
     try:
         async with httpx.AsyncClient(timeout=3) as h:
-            r = await h.get(f"http://{_name(sid)}:3000/browser/s/{sid}/")
-            ready = r.status_code < 500
+            r = await h.get(f"http://{_name(sid)}:3000/browser/s/{sid}/",
+                            headers={"Authorization": _auth_header(c, "watch")})
+            ready = r.status_code < 400
     except Exception:
         ready = False
     return {"exists": True, "state": c.status, "ready": ready and c.status == "running",
@@ -226,12 +265,16 @@ def _viewer(sid: int, request_cookies: dict, query_t: str | None):
 
 @app.api_route("/browser/s/{sid}/{path:path}", methods=["GET", "POST", "HEAD"])
 async def view_http(sid: int, path: str, request: Request):
-    _uid, _mode, cookie = _viewer(sid, request.cookies, request.query_params.get("t"))
+    _uid, mode, cookie = _viewer(sid, request.cookies, request.query_params.get("t"))
+    c = _get(_name(sid))
+    if c is None:
+        raise HTTPException(status_code=404)
     url = f"http://{_name(sid)}:3000/browser/s/{sid}/{path}"
     q = "&".join(f"{k}={v}" for k, v in request.query_params.items() if k != "t")
+    fwd = {k: v for k, v in request.headers.items() if k.lower() in ("accept", "content-type", "range")}
+    fwd["Authorization"] = _auth_header(c, mode)
     async with httpx.AsyncClient(timeout=30) as h:
-        r = await h.request(request.method, url + (("?" + q) if q else ""), content=await request.body(),
-                            headers={k: v for k, v in request.headers.items() if k.lower() in ("accept", "content-type", "range")})
+        r = await h.request(request.method, url + (("?" + q) if q else ""), content=await request.body(), headers=fwd)
     headers = {k: v for k, v in r.headers.items()
                if k.lower() in ("content-type", "cache-control", "etag", "last-modified", "content-range")}
     resp = Response(content=r.content, status_code=r.status_code, headers=headers)
@@ -241,9 +284,6 @@ async def view_http(sid: int, path: str, request: Request):
     return resp
 
 
-INPUT_MSG = {4, 5, 6}     # RFB: KeyEvent, PointerEvent, ClientCutText — в режиме watch до браузера не идут
-
-
 @app.websocket("/browser/s/{sid}/{path:path}")
 async def view_ws(ws: WebSocket, sid: int, path: str):
     try:
@@ -251,10 +291,16 @@ async def view_ws(ws: WebSocket, sid: int, path: str):
     except HTTPException:
         await ws.close(code=4404)
         return
+    c = _get(_name(sid))
+    if c is None:
+        await ws.close(code=4404)
+        return
     await ws.accept(subprotocol=(ws.scope.get("subprotocols") or [None])[0])
-    up_url = f"ws://{_name(sid)}:3000/browser/s/{sid}/{path}"
-    async with websockets.connect(up_url, subprotocols=ws.scope.get("subprotocols") or None, max_size=None) as up:
-        handshake = {"n": 0}
+    q = "&".join(f"{k}={v}" for k, v in ws.query_params.items() if k != "t")
+    up_url = f"ws://{_name(sid)}:3000/browser/s/{sid}/{path}" + (("?" + q) if q else "")
+    # роль задаёт пароль: watch → viewer (Selkies сам не принимает ввод), input → управление
+    async with websockets.connect(up_url, subprotocols=ws.scope.get("subprotocols") or None, max_size=None,
+                                  extra_headers={"Authorization": _auth_header(c, mode)}) as up:
 
         async def client_to_up():
             while True:
@@ -263,10 +309,6 @@ async def view_ws(ws: WebSocket, sid: int, path: str):
                     break
                 data = m.get("bytes")
                 if data is not None:
-                    handshake["n"] += 1
-                    # первые сообщения — рукопожатие RFB; дальше в режиме наблюдения ввод отбрасывается
-                    if mode == "watch" and handshake["n"] > 3 and data[:1] and data[0] in INPUT_MSG:
-                        continue
                     await up.send(data)
                 elif m.get("text") is not None:
                     await up.send(m["text"])

@@ -5,7 +5,7 @@
 
 ## Части
 - `backend/app/operations/browser.py` — сессии (`ops_browser_sessions`), лимиты, токены, синхронизация с browserd.
-- `browserd/` — сервис: контейнер Chromium (KasmVNC, `linuxserver/chromium`) на операцию, экран для iframe,
+- `browserd/` — сервис: контейнер Chromium (Selkies, `linuxserver/chromium` — с 2025 г. образ на Selkies, не KasmVNC) на операцию, экран для iframe,
   запуск воркера только после «Готово», сторож сроков и 30-дневного хранения журналов.
 - `agent-worker/` — агент: Claude API + Playwright по CDP, скилл из клона allkey-ops.
 - `docker-compose.browser.yml`, `nginx/browser.location.conf`.
