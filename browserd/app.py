@@ -27,6 +27,7 @@ import secrets
 import shutil
 import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import docker
 import httpx
@@ -117,11 +118,19 @@ def _session_dir(sid: int) -> Path:
 
 # --- API для бэкенда ---------------------------------------------------------------------------------------
 
+def _base_url(url: str) -> str:
+    """Адрес веб-публикации 1С — со слешем в конце: buh.uchet.kz без него отвечает 404 (host1c.kz перенаправляет)."""
+    p = urlsplit(url)
+    if p.path and not p.path.endswith("/") and not p.query and "." not in p.path.rsplit("/", 1)[-1]:
+        return urlunsplit((p.scheme, p.netloc, p.path + "/", "", p.fragment))
+    return url
+
+
 @app.post("/sessions")
 async def create(request: Request):
     _check(request)
     b = await request.json()
-    sid, url, hosts = int(b["id"]), str(b["url"]), [str(h) for h in b.get("allow_hosts") or []]
+    sid, url, hosts = int(b["id"]), _base_url(str(b["url"])), [str(h) for h in b.get("allow_hosts") or []]
     old = _get(_name(sid))
     if old:
         # Повтор того же запроса (бэкенд переспросил) — тот же контейнер. Чужой контейнер с тем же номером
