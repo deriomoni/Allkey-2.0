@@ -41,13 +41,16 @@ NETWORK = os.environ.get("OPSB_NETWORK", "opsb-net")
 MAX_SESSIONS = int(os.environ.get("MAX_SESSIONS", "1"))
 SESSION_MAX_MIN = int(os.environ.get("SESSION_MAX_MIN", "60"))
 MEM_LIMIT = os.environ.get("BROWSER_MEM_LIMIT", "1g")
-WORKER_MEM_LIMIT = os.environ.get("WORKER_MEM_LIMIT", "768m")
+WORKER_MEM_LIMIT = os.environ.get("WORKER_MEM_LIMIT", "1500m")     # Claude Code + Playwright MCP
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))          # том хоста: журналы, скриншоты, загрузки сессий
 HOST_DATA_DIR = os.environ.get("HOST_DATA_DIR", "/var/lib/ops-browser")   # тот же том — путь на хосте для -v
 RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
 BACKEND_API = os.environ.get("BACKEND_API", "http://backend:8000/api/ops")
 WORKER_ENV_FILE = os.environ.get("WORKER_ENV_FILE", "/run/worker.env")   # ANTHROPIC_API_KEY — только здесь
-OPS_REPO_HOST = os.environ.get("OPS_REPO_HOST", "/root/arty-ops")
+OPS_REPO_HOST = os.environ.get("OPS_REPO_HOST", "/root/arty-ops-agent")   # клон allkey-ops (main) для агента, rw
+GIT_KEY_DIR = os.environ.get("GIT_KEY_DIR", "/root/arty-ops-agent-ssh")      # ключ push в allkey-ops + known_hosts
+GDRIVE_SA_FILE = os.environ.get("GDRIVE_SA_FILE", "/root/ops-gdrive/sa.json")  # служебная учётная запись Google (Диск)
+GDRIVE_SA_SEEN = os.environ.get("GDRIVE_SA_SEEN", "/hostroot/ops-gdrive/sa.json")  # тот же файл, видимый browserd
 COOKIE_TTL = SESSION_MAX_MIN * 60
 
 app = FastAPI(title="browserd", docs_url=None, redoc_url=None, openapi_url=None)
@@ -185,17 +188,20 @@ async def start_worker(sid: int, request: Request):
     if _get(_wname(sid)):
         return {"ok": True, "existed": True}
     env = {"TASK_ID": str(int(b["task_id"])), "WORKER_TOKEN": str(b["worker_token"]), "OPS_API": BACKEND_API,
-           "CDP_URL": "http://localhost:9222", "SESSION_DIR": "/session",
-           "WORKER_MODEL": os.environ.get("WORKER_MODEL", "claude-sonnet-5-5"),
-           "WORKER_EFFORT": os.environ.get("WORKER_EFFORT", "medium")}
+           "SESSION_DIR": "/session", "OPS_REPO": "/arty-ops",
+           "WORKER_MODEL": os.environ.get("WORKER_MODEL", "claude-sonnet-5-5")}
+    volumes = {
+        f"{HOST_DATA_DIR}/s{sid}": {"bind": "/session", "mode": "rw"},
+        OPS_REPO_HOST: {"bind": "/arty-ops", "mode": "rw"},       # журнал прогона, коммит и push — как у слушателя
+        GIT_KEY_DIR: {"bind": "/run/gitkey", "mode": "ro"},
+        WORKER_ENV_FILE: {"bind": "/run/worker.env", "mode": "ro"},
+    }
+    if Path(GDRIVE_SA_SEEN).exists():                             # Диск подключён владельцем — только чтение
+        volumes[GDRIVE_SA_FILE] = {"bind": "/run/gdrive-sa.json", "mode": "ro"}
     dk.containers.run(
         WORKER_IMAGE, name=_wname(sid), detach=True, network_mode=f"container:{_name(sid)}",
         mem_limit=WORKER_MEM_LIMIT, labels={"opsb.role": "worker", "opsb.id": str(sid)}, environment=env,
-        env_file=None, volumes={
-            f"{HOST_DATA_DIR}/s{sid}": {"bind": "/session", "mode": "rw"},
-            OPS_REPO_HOST: {"bind": "/arty-ops", "mode": "ro"},
-            WORKER_ENV_FILE: {"bind": "/run/worker.env", "mode": "ro"},
-        },
+        volumes=volumes,
     )
     return {"ok": True}
 

@@ -62,7 +62,7 @@ def _create(client, hdr, cid, who="staff"):
                        json={"skill_slug": "bank-align", "inputs": {"period": "2026-01-01..2026-03-31"}})
 
 
-def test_full_server_chain(srv):
+def test_full_server_chain(srv, monkeypatch):
     client, hdr, ids, db, fake = srv
     t = _create(client, hdr, ids["alfa"]).json()["task"]
     assert (t["status"], t["run_on"]) == ("awaiting_login", "server")
@@ -92,12 +92,16 @@ def test_full_server_chain(srv):
     assert client.get(f"/api/ops/worker/tasks/{t['id']}", headers=W).json()["control"] == "human"
     assert client.get(f"/api/ops/tasks/{t['id']}/viewer", headers=hdr["staff"]).json()["mode"] == "input"
     client.post(f"/api/ops/tasks/{t['id']}/control", headers=hdr["staff"], json={"control": "agent"})
-    # итог → контейнер удалён
+    # итог → контейнер удалён, сайт подтягивает журнал прогона из main (фоном, после ответа)
+    import app.operations.router as ops_router
+    refreshed = []
+    monkeypatch.setattr(ops_router, "_refresh_after_worker", lambda: refreshed.append(1))
     r = client.post(f"/api/ops/worker/tasks/{t['id']}/result", headers=W, json={"status": "done", "result_summary": "ок"})
     assert r.json()["task"]["status"] == "done"
     s = db.query(OpsBrowserSession).one()
     db.refresh(s)
     assert s.state == "destroyed" and ("stop", s.id) in fake.calls
+    assert refreshed == [1]
 
 
 def test_login_lost_disconnects_worker(srv):

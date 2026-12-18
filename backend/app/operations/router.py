@@ -7,18 +7,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import json
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.operations.access import (
     company_visible, effective_roles, filter_fields, is_ops_admin, list_admins, list_staff, require_ops_admin,
     require_ops_agent, require_ops_user, sees_hidden, visible_companies,
@@ -41,6 +42,8 @@ from app.operations.sync import sync_one
 from app.operations.reports_import import commit_rows, match_rows, parse_workbook
 from app.operations.sync import sync_companies
 from app.users.models import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ops", tags=["ops"])
 
@@ -601,8 +604,23 @@ def worker_task_status(task_id: int, body: TaskStatusIn, request: Request, db: S
     return {"ok": True, "task": ops_tasks.task_dict(t, c)}
 
 
+def _refresh_after_worker() -> None:
+    """Воркер уже запушил журнал прогона в main allkey-ops — сайт подтягивает его сам (как /agent/sync у слушателя).
+    Своя сессия БД: запрос воркера к этому моменту закрыт. Сбой синхронизации итог задания не меняет."""
+    db = SessionLocal()
+    try:
+        r = refresh_from_main(db)
+        if not r.get("ok"):
+            logger.warning("ops: синхронизация после воркера не прошла: %s", r.get("stage"))
+    except Exception:          # noqa: BLE001 — фоновая задача не должна ронять процесс
+        logger.exception("ops: синхронизация после воркера упала")
+    finally:
+        db.close()
+
+
 @router.post("/worker/tasks/{task_id}/result", name="ops_worker_task_result")
-def worker_task_result(task_id: int, body: TaskResultIn, request: Request, db: Session = Depends(get_db)):
+def worker_task_result(task_id: int, body: TaskResultIn, request: Request, background: BackgroundTasks,
+                       db: Session = Depends(get_db)):
     t, c = _worker_task(task_id, request, db)
     f = body.model_dump()
     status = f.pop("status")
@@ -611,6 +629,7 @@ def worker_task_result(task_id: int, body: TaskResultIn, request: Request, db: S
     except ops_tasks.TaskError as err:
         _task_err(err)
     ops_browser.tick_browser(db)               # контейнер и профиль удаляются сразу
+    background.add_task(_refresh_after_worker)  # журнал прогона уже в main — подтянуть на сайт
     return {"ok": True, "task": ops_tasks.task_dict(t, c)}
 
 

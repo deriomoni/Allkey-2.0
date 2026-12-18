@@ -33,13 +33,18 @@ services:
       BACKEND_API: http://backend:8000/api/ops
       WORKER_IMAGE: allkey-agent-worker:latest
       WORKER_ENV_FILE: /root/ops-worker.env
-      OPS_REPO_HOST: /root/arty-ops
+      # агент = Claude Code: свой клон allkey-ops на main (rw) и ключ push; клон сайта /root/arty-ops не трогает
+      OPS_REPO_HOST: /root/arty-ops-agent
+      GIT_KEY_DIR: /root/arty-ops-agent-ssh
+      # служебная учётная запись Google для чтения Диска (кладёт владелец; нет файла — агент без Диска)
+      GDRIVE_SA_FILE: /root/ops-gdrive/sa.json
+      WORKER_MEM_LIMIT: ${OPS_WORKER_MEM_LIMIT:-1500m}
       # модель агента: пилот — Sonnet 5.5 (кредиты $200/мес); для тяжёлого скилла — claude-opus-5-5
       WORKER_MODEL: ${OPS_WORKER_MODEL:-claude-sonnet-5-5}
-      WORKER_EFFORT: ${OPS_WORKER_EFFORT:-medium}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/ops-browser:/data
+      - /root/ops-gdrive:/hostroot/ops-gdrive:ro   # только проверка, есть ли sa.json (содержимое не читается)
     networks: [opsb-net]
 
   agent-worker-image:            # только сборка образа воркера; запускает его browserd
