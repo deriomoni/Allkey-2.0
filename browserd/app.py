@@ -122,8 +122,18 @@ async def create(request: Request):
     _check(request)
     b = await request.json()
     sid, url, hosts = int(b["id"]), str(b["url"]), [str(h) for h in b.get("allow_hosts") or []]
-    if _get(_name(sid)):
-        return {"ok": True, "existed": True}
+    old = _get(_name(sid))
+    if old:
+        # Повтор того же запроса (бэкенд переспросил) — тот же контейнер. Чужой контейнер с тем же номером
+        # (ручная проверка, прошлый запуск после сброса БД) — удалить: иначе сотрудник получит старую страницу
+        # и чужой белый список, а сторож погасит контейнер по его старому сроку (18.12.2026, сессия 1).
+        fresh = time.time() - int(old.labels.get("opsb.started", "0")) < SESSION_MAX_MIN * 60
+        if fresh and old.labels.get("opsb.url") == url:
+            return {"ok": True, "existed": True}
+        w = _get(_wname(sid))
+        if w:
+            w.remove(force=True)
+        old.remove(force=True, v=True)
     if len(_live()) >= MAX_SESSIONS:
         raise HTTPException(status_code=429, detail="нет свободного браузера")
     d = _session_dir(sid)
@@ -137,7 +147,7 @@ async def create(request: Request):
               "SyncDisabled": True}
     (d / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     host_d = f"{HOST_DATA_DIR}/s{sid}"
-    labels = {"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time())),
+    labels = {"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time())), "opsb.url": url,
               "opsb.salt": secrets.token_hex(16)}
     ctl, view = _passwords(labels)
     dk.containers.run(
