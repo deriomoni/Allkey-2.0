@@ -144,7 +144,7 @@ async def create(request: Request):
     policy = {"URLBlocklist": ["*"], "URLAllowlist": hosts + ["about:blank", "chrome://*"],
               "PasswordManagerEnabled": False, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False,
               "DownloadDirectory": "/downloads", "PromptForDownloadLocation": False, "BrowserSignin": 0,
-              "SyncDisabled": True}
+              "SyncDisabled": True, "ApplicationLocaleValue": "ru", "TranslateEnabled": False}
     (d / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     host_d = f"{HOST_DATA_DIR}/s{sid}"
     labels = {"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time())), "opsb.url": url,
@@ -156,7 +156,10 @@ async def create(request: Request):
         environment={
             "PUID": "1000", "PGID": "1000", "TZ": "Asia/Almaty", "SUBFOLDER": f"/browser/s/{sid}/",
             "TITLE": "allkey · 1С", "NO_DECOR": "true",
-            "CHROME_CLI": f"--remote-debugging-port=9222 --no-first-run --disable-features=Translate {url}",
+            # Язык — русский: 1С по Accept-Language выбирает интерфейс (иначе en_US), скиллы описаны по русскому меню
+            "LANG": "ru_RU.UTF-8", "LC_ALL": "ru_RU.UTF-8",
+            "CHROME_CLI": f"--remote-debugging-port=9222 --no-first-run --disable-features=Translate --lang=ru "
+                          f"--accept-lang=ru-RU,ru {url}",
             # Selkies: вход только через прокси browserd; роль viewer режет ввод на стороне сервера трансляции
             "SELKIES_ENABLE_BASIC_AUTH": "true", "SELKIES_BASIC_AUTH_USER": AUTH_USER,
             "SELKIES_BASIC_AUTH_PASSWORD": ctl, "SELKIES_BASIC_AUTH_VIEWONLY_PASSWORD": view,
