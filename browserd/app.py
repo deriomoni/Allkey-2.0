@@ -238,27 +238,40 @@ async def stats(request: Request):
 # --- экран для iframe ----------------------------------------------------------------------------------------
 
 def _viewer(sid: int, request_cookies: dict, query_t: str | None):
-    """(user_id, mode, set_cookie) или HTTPException. Ссылка — одноразовая, дальше cookie сессии."""
+    """(user_id, mode, set_cookie) или HTTPException. Ссылка — одноразовая, дальше cookie сессии.
+    Клиент Selkies повторно запрашивает свой адрес (HEAD с тем же ?t=) — тогда действует уже выданная cookie."""
     if query_t:
-        parts = query_t.split(".")
-        if len(parts) != 6:
-            raise HTTPException(status_code=404)
-        s, uid, mode, exp, nonce, sig = parts
-        body = ".".join(parts[:5])
-        if int(s) != sid or int(exp) < time.time() or not hmac.compare_digest(sig, _sign("view:" + body)):
-            raise HTTPException(status_code=404)
-        if nonce in _used_nonces:
-            raise HTTPException(status_code=404)
-        _used_nonces[nonce] = time.time()
-        cexp = int(time.time()) + COOKIE_TTL
-        cbody = f"{sid}.{uid}.{mode}.{cexp}"
-        return uid, mode, cbody + "." + _sign("cookie:" + cbody)
+        try:
+            return _by_link(sid, query_t)
+        except HTTPException:
+            if not request_cookies.get(f"opsb_s{sid}"):
+                raise
+    return _by_cookie(sid, request_cookies)
+
+
+def _by_link(sid: int, query_t: str):
+    parts = query_t.split(".")
+    if len(parts) != 6:
+        raise HTTPException(status_code=404)
+    s, uid, mode, exp, nonce, sig = parts
+    body = ".".join(parts[:5])
+    if not (s.isdigit() and exp.isdigit()) or int(s) != sid or int(exp) < time.time() or not hmac.compare_digest(sig, _sign("view:" + body)):
+        raise HTTPException(status_code=404)
+    if nonce in _used_nonces:
+        raise HTTPException(status_code=404)
+    _used_nonces[nonce] = time.time()
+    cexp = int(time.time()) + COOKIE_TTL
+    cbody = f"{sid}.{uid}.{mode}.{cexp}"
+    return uid, mode, cbody + "." + _sign("cookie:" + cbody)
+
+
+def _by_cookie(sid: int, request_cookies: dict):
     raw = request_cookies.get(f"opsb_s{sid}") or ""
     parts = raw.split(".")
     if len(parts) != 5:
         raise HTTPException(status_code=404)
     s, uid, mode, cexp, sig = parts
-    if int(s) != sid or int(cexp) < time.time() or not hmac.compare_digest(sig, _sign("cookie:" + ".".join(parts[:4]))):
+    if not (s.isdigit() and cexp.isdigit()) or int(s) != sid or int(cexp) < time.time() or not hmac.compare_digest(sig, _sign("cookie:" + ".".join(parts[:4]))):
         raise HTTPException(status_code=404)
     return uid, mode, None
 
