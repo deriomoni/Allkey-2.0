@@ -43,6 +43,8 @@ def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
             return e.code, json.loads(e.read().decode("utf-8") or "{}")
         except ValueError:
             return e.code, {}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:      # сайт недоступен — не падать с трассой
+        return 0, {"error": type(e).__name__}
 
 
 def task() -> dict:
