@@ -189,7 +189,9 @@ async def start_worker(sid: int, request: Request):
         return {"ok": True, "existed": True}
     env = {"TASK_ID": str(int(b["task_id"])), "WORKER_TOKEN": str(b["worker_token"]), "OPS_API": BACKEND_API,
            "SESSION_DIR": "/session", "OPS_REPO": "/arty-ops",
-           "WORKER_MODEL": os.environ.get("WORKER_MODEL", "claude-sonnet-5-5")}
+           "WORKER_MODEL": os.environ.get("WORKER_MODEL", "claude-sonnet-5-5"),
+           "WORKER_EFFORT": os.environ.get("WORKER_EFFORT", "medium"),
+           "WORKER_MAX_USD": os.environ.get("WORKER_MAX_USD", "8")}
     volumes = {
         f"{HOST_DATA_DIR}/s{sid}": {"bind": "/session", "mode": "rw"},
         OPS_REPO_HOST: {"bind": "/arty-ops", "mode": "rw"},       # журнал прогона, коммит и push — как у слушателя

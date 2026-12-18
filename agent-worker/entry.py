@@ -29,6 +29,8 @@ import ops_task as ot  # noqa: E402
 REPO = Path(os.environ.get("OPS_REPO", "/arty-ops"))
 SESSION = Path(os.environ.get("SESSION_DIR", "/session"))
 MODEL = os.environ.get("WORKER_MODEL", "claude-sonnet-5-5")
+EFFORT = os.environ.get("WORKER_EFFORT", "medium")
+MAX_USD = os.environ.get("WORKER_MAX_USD", "8")          # предел расхода на одну операцию
 MAX_MIN = int(os.environ.get("WORKER_MAX_MIN", "55"))
 GIT_KEY = "/run/gitkey/allkey-ops-deploy"
 RESULT = SESSION / "result.json"
@@ -129,15 +131,16 @@ def prompt_of(t: dict, note: str) -> str:
 def run_claude(t: dict, note: str, api_env: dict) -> dict:
     mcp = SESSION / "mcp.json"
     mcp.write_text(json.dumps({"mcpServers": {"playwright": {
-        "command": "mcp-server-playwright", "args": ["--cdp-endpoint", "http://localhost:9222"]}}}), encoding="utf-8")
+        "command": "playwright-mcp", "args": ["--cdp-endpoint", "http://localhost:9222"]}}}), encoding="utf-8")
     allowed = ["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "TodoWrite", "mcp__playwright",
                "Bash(python3 /app/ops_task.py:*)", "Bash(python3 /app/drive.py:*)", "Bash(python3 /app/table.py:*)",
                "Bash(python3 /app/nbrk.py:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
                "Bash(ls:*)", "Bash(date:*)"]
-    cmd = ["claude", "-p", prompt_of(t, note), "--model", MODEL, "--append-system-prompt", SERVER_RULES,
+    cmd = ["claude", "-p", prompt_of(t, note), "--model", MODEL, "--effort", EFFORT, "--max-budget-usd", MAX_USD,
+           "--permission-mode", "dontAsk", "--append-system-prompt", SERVER_RULES,
            "--mcp-config", str(mcp), "--strict-mcp-config", "--allowedTools", ",".join(allowed),
            "--disallowedTools", "WebFetch,WebSearch", "--add-dir", str(SESSION),
-           "--output-format", "stream-json", "--verbose", "--max-turns", "400"]
+           "--output-format", "stream-json", "--verbose"]
     env = {k: v for k, v in os.environ.items() if k not in ("WORKER_TOKEN",)} | api_env | {
         "WORKER_TOKEN": os.environ["WORKER_TOKEN"],   # ops_task.py читает из окружения; агент его не печатает
         "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_TELEMETRY": "1"}

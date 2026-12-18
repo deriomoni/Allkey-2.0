@@ -41,6 +41,8 @@ services:
       WORKER_MEM_LIMIT: ${OPS_WORKER_MEM_LIMIT:-1500m}
       # модель агента: пилот — Sonnet 5.5 (кредиты $200/мес); для тяжёлого скилла — claude-opus-5-5
       WORKER_MODEL: ${OPS_WORKER_MODEL:-claude-sonnet-5-5}
+      WORKER_EFFORT: ${OPS_WORKER_EFFORT:-medium}
+      WORKER_MAX_USD: ${OPS_WORKER_MAX_USD:-8}      # предел расхода Claude API на одну операцию
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/ops-browser:/data

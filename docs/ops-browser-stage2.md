@@ -7,8 +7,26 @@
 - `backend/app/operations/browser.py` — сессии (`ops_browser_sessions`), лимиты, токены, синхронизация с browserd.
 - `browserd/` — сервис: контейнер Chromium (Selkies, `linuxserver/chromium` — с 2025 г. образ на Selkies, не KasmVNC) на операцию, экран для iframe,
   запуск воркера только после «Готово», сторож сроков и 30-дневного хранения журналов.
-- `agent-worker/` — агент: Claude API + Playwright по CDP, скилл из клона allkey-ops.
+- `agent-worker/` — агент (решение владельца 18.12.2026): **Claude Code headless** с теми же скиллами, что слушатель
+  на компьютере (`/ops-run`), Playwright MCP по CDP к браузеру сессии. Свой клон allkey-ops на main
+  (`/root/arty-ops-agent`, rw): журнал, `runs.md`, коммит `run: …` и push; после итога бэкенд сам подтягивает main
+  на сайт. Помощники `/app/*.py`: `ops_task.py` (ход, пауза/управление человеком, «Подтвердить», потеря входа,
+  проверка необратимых), `drive.py` (Диск — только чтение), `table.py` (выписки xlsx/xls/txt), `nbrk.py` (курсы НБ РК).
+  Bash — только эти помощники и чтение git; WebFetch/WebSearch запрещены. Предел прогона — 55 мин.
 - `docker-compose.browser.yml`, `nginx/browser.location.conf`.
+
+## Развёртывание — ВСЕГДА оба compose-файла
+`docker compose -f docker-compose.prod.yml -f docker-compose.browser.yml up -d --build backend` (и `browserd`).
+Только с prod-файлом бэкенд потеряет `OPS_BROWSER_*` и сеть `opsb-net` — этап 2 молча выключится.
+Образ агента: `… --profile build-only build agent-worker-image`.
+
+## Что лежит на сервере
+- `/root/ops-worker.env` — `ANTHROPIC_API_KEY` (владелец; 1000:1000, 600).
+- `/root/arty-ops-agent` — клон allkey-ops (main) агента; `/root/arty-ops-agent-ssh` — копия deploy-ключа allkey-ops
+  (запись; main не защищён) и known_hosts.
+- `/root/ops-gdrive/sa.json` — ключ служебной учётной записи Google (кладёт владелец; нет файла — агент без Диска,
+  говорит об этом в итоге). Учётной записи открыть папку «Объекты» на просмотр. Область — `drive.readonly`.
+- nginx: `location /browser/` в server api.allkey.kz (бэкап конфига `/root/allkey.kz.conf.before-stage2`).
 
 ## Какие задания идут в серверный браузер
 Все три условия: включено; у компании «Запуск: на сервере» (`systems.onec.run_on: server` в client.yaml);
@@ -47,7 +65,8 @@ docker compose -f docker-compose.prod.yml -f docker-compose.browser.yml up -d --
 ```
 Замер: `curl -H "X-Browserd-Token: …" http://127.0.0.1:8090/stats` во время сессии.
 
-## Не проверено вживую (проверить на пилоте)
-Тесты бэкенда покрывают состояния, токены, лимиты, сроки и разделение с этапом 1; совместимость ссылок
-бэкенд↔browserd проверена. Реальный контейнер Chromium, трансляция экрана через прокси browserd, фильтр ввода
-в режиме наблюдения и работа воркера в 1С — только на сервере, на первом пилоте.
+## Проверено вживую на сервере (18.12.2026)
+Контейнер Chromium (~400 МБ), трансляция через прокси browserd в браузер, белый список адресов (чужой сайт —
+«заблокировано администратором»), режим наблюдения (Selkies viewer: ввод не доходит) и управления (доходит),
+одноразовая ссылка + cookie, CDP из контейнера агента. Агент Claude Code + Playwright MCP — дымовой тест на
+тестовой сессии (см. журнал коммита). Не проверено: реальная операция в 1С — первый пилот после ключа Диска.
