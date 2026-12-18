@@ -194,5 +194,10 @@ def test_staff_on_server_everywhere(srv, monkeypatch):
     assert ob.runs_on_server(c, sk, staff=True) is True
     assert ob.runs_on_server(c, sk, staff=False) is False      # администратор — ноутбук
     assert ob.runs_on_server(c, eds, staff=True) is False      # ЭЦП — только ноутбук
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_skip_hosts", "host1c.kz")
+    c.onec_url = "https://host1c.kz/123_vc05_bk"
+    assert ob.runs_on_server(c, sk, staff=True) is False       # хостинг не пускает сервер — ноутбук
+    c.onec_url = "https://c01.host1c.kz/123_BUH"
+    assert ob.runs_on_server(c, sk, staff=True) is True        # совпадение хоста точное
     c.run_on = None
     assert ob.runs_on_server(c, sk, staff=True) is False       # «Запуск» не на сервере

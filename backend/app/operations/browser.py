@@ -82,6 +82,9 @@ def runs_on_server(company: OpsCompany, skill: Optional[OpsSkill], staff: bool =
     only = {x.strip() for x in (st.ops_browser_only or "").split(",") if x.strip()}
     if only and company.slug not in only and not (staff and st.ops_browser_staff):
         return False
+    skip = {x.strip().lower() for x in (st.ops_browser_skip_hosts or "").split(",") if x.strip()}
+    if skip and (urlsplit(company.onec_url or "").hostname or "").lower() in skip:
+        return False
     return enabled() and (company.run_on or "") == "server" and auth_mode(skill) == "server_browser"
 
 
