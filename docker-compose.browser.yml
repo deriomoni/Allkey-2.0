@@ -31,6 +31,9 @@ services:
       OPSB_NETWORK: opsb-net
       MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-1}
       SESSION_MAX_MIN: 60
+      # хосты 1С, не пускающие IP сервера, — через Cloudflare WARP (docs/ops-browser-stage2.md)
+      OPSB_PROXY_HOSTS: ${OPSB_PROXY_HOSTS:-}
+      OPSB_PROXY: ${OPSB_PROXY:-}
       DATA_DIR: /data
       HOST_DATA_DIR: /var/lib/ops-browser
       RETENTION_DAYS: 30

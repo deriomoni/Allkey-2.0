@@ -6,6 +6,13 @@
 **Кто куда (владелец, 18.12.2026):** `OPS_BROWSER_STAFF=true` — задания **сотрудников** по всем компаниям
 «Запуск: на сервере» идут в серверный браузер (окно на сайте); задания **администратора** — по-прежнему этап 1
 (ноутбук), кроме компаний из `OPS_BROWSER_ONLY`. Скиллы с ЭЦП (`needs`: knp, esf, stat, eds, cabinet) — всегда этап 1.
+**host1c.kz через Cloudflare WARP (18.12.2026).** host1c.kz не пускает IP сервера (с части дата-центров
+открывается, с нашего — нет). На хосте: `cloudflare-warp` в режиме proxy (`warp-cli mode proxy`, порт 40000,
+только 127.0.0.1 — SSH и сайт идут напрямую) + `opsb-warp-relay.service` (socat 172.19.0.1:40001 → 127.0.0.1:40000,
+только сеть opsb-net). browserd: `OPSB_PROXY_HOSTS=host1c.kz`, `OPSB_PROXY=SOCKS5 172.19.0.1:40001` — PAC в политике
+Chromium, через WARP идёт только этот хост. Откат: убрать две переменные, `systemctl disable --now opsb-warp-relay`,
+`warp-cli disconnect`, `apt remove cloudflare-warp`, вернуть host1c.kz в `OPS_BROWSER_SKIP_HOSTS`.
+
 `OPS_BROWSER_SKIP_HOSTS` — хосты 1С, которые не пускают IP сервера (18.12.2026: `host1c.kz`; `c01.host1c.kz` доступен):
 такие компании — этап 1, пока хостинг не добавит IP сервера в разрешённые. Проверка доступности всех баз — из сети
 `opsb-net` (см. историю 18.12.2026: 53 из 145 открывались, host1c.kz — таймаут, buh.uchet.kz без «/» — 404, исправлено).

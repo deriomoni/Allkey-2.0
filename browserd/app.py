@@ -52,6 +52,11 @@ OPS_REPO_HOST = os.environ.get("OPS_REPO_HOST", "/root/arty-ops-agent")   # кл
 GIT_KEY_DIR = os.environ.get("GIT_KEY_DIR", "/root/arty-ops-agent-ssh")      # ключ push в allkey-ops + known_hosts
 GDRIVE_SA_FILE = os.environ.get("GDRIVE_SA_FILE", "/root/ops-gdrive/sa.json")  # служебная учётная запись Google (Диск)
 GDRIVE_SA_SEEN = os.environ.get("GDRIVE_SA_SEEN", "/hostroot/ops-gdrive/sa.json")  # тот же файл, видимый browserd
+# Хосты 1С, которые не пускают IP сервера (18.12.2026: host1c.kz), — через Cloudflare WARP на хосте
+# (warp-cli в режиме proxy, 127.0.0.1:40000, ретранслятор opsb-warp-relay → 172.19.0.1:40001, только opsb-net).
+# Остальное — напрямую. Соединение с 1С остаётся TLS: посредник видит только имя хоста.
+PROXY_HOSTS = [h.strip().lower() for h in os.environ.get("OPSB_PROXY_HOSTS", "").split(",") if h.strip()]
+PROXY = os.environ.get("OPSB_PROXY", "")                      # например «SOCKS5 172.19.0.1:40001»
 COOKIE_TTL = SESSION_MAX_MIN * 60
 
 app = FastAPI(title="browserd", docs_url=None, redoc_url=None, openapi_url=None)
@@ -154,6 +159,12 @@ async def create(request: Request):
               "PasswordManagerEnabled": False, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False,
               "DownloadDirectory": "/downloads", "PromptForDownloadLocation": False, "BrowserSignin": 0,
               "SyncDisabled": True, "ApplicationLocaleValue": "ru", "TranslateEnabled": False}
+    if PROXY and PROXY_HOSTS:
+        pac = ("function FindProxyForURL(url, host) { host = host.toLowerCase(); "
+               f"if ({json.dumps(PROXY_HOSTS)}.indexOf(host) >= 0) return {json.dumps(PROXY)}; return 'DIRECT'; }}")
+        policy["ProxySettings"] = {"ProxyMode": "pac_script",
+                                   "ProxyPacUrl": "data:application/x-ns-proxy-autoconfig;base64,"
+                                                  + base64.b64encode(pac.encode()).decode()}
     (d / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     host_d = f"{HOST_DATA_DIR}/s{sid}"
     labels = {"opsb.role": "browser", "opsb.id": str(sid), "opsb.started": str(int(time.time())), "opsb.url": url,
