@@ -76,6 +76,9 @@ def auth_mode(skill: Optional[OpsSkill]) -> str:
 
 def runs_on_server(company: OpsCompany, skill: Optional[OpsSkill]) -> bool:
     """Задание идёт в серверном браузере: включено, облачная 1С («Запуск: на сервере»), платформы без ЭЦП."""
+    only = {x.strip() for x in (get_ops_settings().ops_browser_only or "").split(",") if x.strip()}
+    if only and company.slug not in only:
+        return False
     return enabled() and (company.run_on or "") == "server" and auth_mode(skill) == "server_browser"
 
 

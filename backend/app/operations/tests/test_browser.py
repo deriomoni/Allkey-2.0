@@ -160,3 +160,19 @@ def test_disabled_or_eds_stays_stage1(env, monkeypatch):
     assert ob.auth_mode(sk) == "local_chrome"
     sk.manifest_json = {"auth_mode": "server_browser"}
     assert ob.auth_mode(sk) == "server_browser"
+
+
+def test_pilot_only_listed_companies(srv, monkeypatch):
+    """OPS_BROWSER_ONLY: при включённом флаге в серверный браузер идут только перечисленные компании."""
+    _client, _hdr, _ids, db, *_ = srv
+    c = db.query(OpsCompany).filter_by(slug="alfa").one()
+    c.onec_url, c.run_on = URL, "server"
+    db.commit()
+    from app.operations.models import OpsSkill
+    sk = OpsSkill(slug="x", needs=["1c"], manifest_json={})
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_only", "toptechpolymer, other")
+    assert ob.runs_on_server(c, sk) is False
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_only", "other,alfa")
+    assert ob.runs_on_server(c, sk) is True
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_only", "")
+    assert ob.runs_on_server(c, sk) is True

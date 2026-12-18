@@ -45,6 +45,8 @@ class OpsSettings(BaseSettings):
     ops_browser_max_sessions: int = 1
     ops_browser_session_max_min: int = 60
     ops_browser_idle_min: int = 10
+    # пилот: только эти компании (slug через запятую) идут в серверный браузер; пусто — все с «Запуск: на сервере»
+    ops_browser_only: str = ""
     ops_staff_runs_per_day: int = 10           # запусков на сотрудника в сутки
 
     # Письма об уведомлениях из кабинета налогоплательщика (владелец, 18.12.2026). SMTP ящика-отправителя —
