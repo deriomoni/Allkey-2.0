@@ -92,7 +92,7 @@ function LaunchForm({ api, companies, isAdmin, onCreated }: {
             <div className="opsx-hint opsx-mb">
               Режим: {MODE_LABEL[mode] || mode}.
               {skill.needs?.includes('1c') && company?.has_onec &&
-                ' Агент откроет вкладку 1С в Chrome (группа вкладок Claude): войдите в ней сами — пароль агенту не передаётся — и нажмите «Готово» на полосе вверху сайта.'}
+                ' В соседней вкладке Chrome откроется 1С — она в группе вкладок «Claude». Авторизуйтесь в ней сами (пароль агенту не передаётся), затем вернитесь на эту страницу и нажмите «Готово» на полосе вверху — после этого агент начнёт выполнение.'}
             </div>
           )}
           <div className="opsx-actions">

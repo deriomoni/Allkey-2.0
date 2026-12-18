@@ -30,15 +30,16 @@ function Line({ b }: { b: OpsBanner }) {
       )
       if (!b.tab_opened_at) return (
         <>
-          {op} ждёт входа. Агент открывает вкладку 1С в Chrome (группа вкладок Claude)…
+          {op} ждёт входа. Сейчас в соседней вкладке Chrome откроется 1С — она будет в группе вкладок «Claude»…
           {left != null && <span className="opsx-lb-sub"> Если вкладка не появится за {left} мин. — слушатель не запущен.</span>}
           {b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}
         </>
       )
       return (
         <>
-          {op} ждёт входа. Во вкладке 1С, которую агент открыл в Chrome (группа вкладок Claude), войдите
-          {b.onec_login && <> (логин: <b>{b.onec_login}</b>)</>}, введите пароль и нажмите «Готово».
+          {op} ждёт входа. В соседней вкладке Chrome открыта 1С (группа вкладок «Claude») — авторизуйтесь в ней
+          {b.onec_login && <> (логин: <b>{b.onec_login}</b>)</>}. Затем вернитесь на эту страницу и нажмите «Готово» —
+          после этого агент начнёт выполнение. Вкладку 1С не закрывайте и не вытаскивайте из группы «Claude».
           {left != null && <span className="opsx-lb-sub"> Осталось {left} мин.</span>}
           {b.status_note && <div className="opsx-lb-sub">{b.status_note}</div>}
         </>

@@ -165,7 +165,7 @@ function LaunchModal({ api, c, isAdmin, onClose, onCreated }: {
                 {skills.map((s) => <option key={s.slug} value={s.slug}>{s.title || s.slug} ({s.slug})</option>)}
               </select>
               {skill?.description && <div className="opsx-skill-desc">{skill.description}</div>}
-              {needsLogin && <span className="opsx-hint">агент откроет вкладку 1С в Chrome (группа вкладок Claude): войдите в ней сами — пароль агенту не передаётся — и нажмите «Готово» на полосе вверху сайта</span>}
+              {needsLogin && <span className="opsx-hint">В соседней вкладке Chrome откроется 1С — она в группе вкладок «Claude». Авторизуйтесь в ней сами (пароль агенту не передаётся), затем вернитесь на эту страницу и нажмите «Готово» на полосе вверху — после этого агент начнёт выполнение.</span>}
               {skill && skill.depends_on.length > 0 && <span className="opsx-hint">зависит от: {skill.depends_on.join(', ')}</span>}
             </label>
             {skill && skill.inputs.map((i) => (
