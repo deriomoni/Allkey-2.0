@@ -176,3 +176,23 @@ def test_pilot_only_listed_companies(srv, monkeypatch):
     assert ob.runs_on_server(c, sk) is True
     monkeypatch.setattr(get_ops_settings(), "ops_browser_only", "")
     assert ob.runs_on_server(c, sk) is True
+
+
+def test_staff_on_server_everywhere(srv, monkeypatch):
+    """OPS_BROWSER_STAFF: сотрудник — серверный браузер по всем компаниям «на сервере»; администратор — по фильтру."""
+    _client, _hdr, _ids, db, *_ = srv
+    c = db.query(OpsCompany).filter_by(slug="alfa").one()
+    c.onec_url, c.run_on = URL, "server"
+    db.commit()
+    from app.operations.models import OpsSkill
+    sk = OpsSkill(slug="x", needs=["1c"], manifest_json={})
+    eds = OpsSkill(slug="y", needs=["1c", "knp"], manifest_json={})
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_only", "toptechpolymer")
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_staff", False)
+    assert ob.runs_on_server(c, sk, staff=True) is False
+    monkeypatch.setattr(get_ops_settings(), "ops_browser_staff", True)
+    assert ob.runs_on_server(c, sk, staff=True) is True
+    assert ob.runs_on_server(c, sk, staff=False) is False      # администратор — ноутбук
+    assert ob.runs_on_server(c, eds, staff=True) is False      # ЭЦП — только ноутбук
+    c.run_on = None
+    assert ob.runs_on_server(c, sk, staff=True) is False       # «Запуск» не на сервере

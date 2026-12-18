@@ -14,6 +14,7 @@ services:
       OPS_BROWSER_MAX_SESSIONS: ${OPS_BROWSER_MAX_SESSIONS:-1}
       # пилот: только эти компании (slug через запятую) в серверном браузере; пусто — все «на сервере»
       OPS_BROWSER_ONLY: ${OPS_BROWSER_ONLY:-}
+      OPS_BROWSER_STAFF: ${OPS_BROWSER_STAFF:-false}
       # лимит запусков на учётную запись в сутки. Владелец, 18.12.2026: все 6 сотрудников работают под одной
       # записью artyoffice4@gmail.com — лимит общий на всех, поэтому 30, а не 10
       OPS_STAFF_RUNS_PER_DAY: ${OPS_STAFF_RUNS_PER_DAY:-30}

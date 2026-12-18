@@ -74,10 +74,13 @@ def auth_mode(skill: Optional[OpsSkill]) -> str:
     return "local_chrome" if EDS_NEEDS & set(skill.needs or []) else "server_browser"
 
 
-def runs_on_server(company: OpsCompany, skill: Optional[OpsSkill]) -> bool:
-    """Задание идёт в серверном браузере: включено, облачная 1С («Запуск: на сервере»), платформы без ЭЦП."""
-    only = {x.strip() for x in (get_ops_settings().ops_browser_only or "").split(",") if x.strip()}
-    if only and company.slug not in only:
+def runs_on_server(company: OpsCompany, skill: Optional[OpsSkill], staff: bool = False) -> bool:
+    """Задание идёт в серверном браузере: включено, облачная 1С («Запуск: на сервере»), платформы без ЭЦП.
+    Сотрудник при OPS_BROWSER_STAFF — по всем таким компаниям; остальные — только компании из OPS_BROWSER_ONLY
+    (пусто — все)."""
+    st = get_ops_settings()
+    only = {x.strip() for x in (st.ops_browser_only or "").split(",") if x.strip()}
+    if only and company.slug not in only and not (staff and st.ops_browser_staff):
         return False
     return enabled() and (company.run_on or "") == "server" and auth_mode(skill) == "server_browser"
 
@@ -182,7 +185,7 @@ def after_create(db: Session, t: OpsTask, company: OpsCompany, skill: Optional[O
                  client: Optional[BrowserdClient] = None) -> None:
     """Задание со входом в 1С ушло в серверный браузер: отметить run_on=server и, если есть свободный браузер,
     запустить его. Лимит запусков сотрудника в сутки — до старта браузера."""
-    if not t.login_flow or not runs_on_server(company, skill):
+    if not t.login_flow or not runs_on_server(company, skill, staff):
         return
     if staff and staff_runs_today(db, t.created_by or "") >= get_ops_settings().ops_staff_runs_per_day:
         t.status, t.finished_at = "failed", _now()

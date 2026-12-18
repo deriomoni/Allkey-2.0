@@ -3,6 +3,10 @@
 ТЗ: allkey-ops `docs/tz-ops-browser-sessions.md`. Код в ветке `feat/ops-login-sessions`. По умолчанию **выключено**:
 пока `OPS_BROWSER_ENABLED` не `true`, задания идут по этапу 1 (Chrome администратора + `/ops-run --watch`).
 
+**Кто куда (владелец, 18.12.2026):** `OPS_BROWSER_STAFF=true` — задания **сотрудников** по всем компаниям
+«Запуск: на сервере» идут в серверный браузер (окно на сайте); задания **администратора** — по-прежнему этап 1
+(ноутбук), кроме компаний из `OPS_BROWSER_ONLY`. Скиллы с ЭЦП (`needs`: knp, esf, stat, eds, cabinet) — всегда этап 1.
+
 ## Части
 - `backend/app/operations/browser.py` — сессии (`ops_browser_sessions`), лимиты, токены, синхронизация с browserd.
 - `browserd/` — сервис: контейнер Chromium (Selkies, `linuxserver/chromium` — с 2025 г. образ на Selkies, не KasmVNC) на операцию, экран для iframe,
