@@ -30,6 +30,9 @@ def main() -> int:
             if want and ws.title != want:
                 continue
             print(f"=== лист: {ws.title}")
+            # Банки (ForteBank report_acc_statement) пишут в лист <dimension ref="A1">; read_only ему верит
+            # и отдаёт одну ячейку вместо всей выписки. Сброс — размер считается по фактическим строкам.
+            ws.reset_dimensions()
             for row in ws.iter_rows(values_only=True):
                 if any(v is not None for v in row):
                     print("\t".join(cell(v) for v in row))
